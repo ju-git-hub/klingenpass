@@ -1,0 +1,289 @@
+/* Farbkonzept 15: Holz und Eisen */
+:root {
+  --bg: #2b1f17;
+  --surface: #3b2b20;
+  --text: #f3e6cc;
+  --muted: #c4ae8c;
+  --border: #5a4431;
+  --accent: #2f6fb5;
+  --danger: #8e2323;
+  --mangel: #ffb3a1;
+  --feder: cubic-bezier(0.22, 1, 0.36, 1);
+  --rand: 12px;
+  --oben: calc(var(--rand) + env(safe-area-inset-top));
+  --unten: calc(var(--rand) + env(safe-area-inset-bottom));
+  --links: calc(var(--rand) + env(safe-area-inset-left));
+  --rechts: calc(var(--rand) + env(safe-area-inset-right));
+}
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 1rem/1.4 "Palatino Linotype", Palatino, "Iowan Old Style", "Noto Serif", serif;
+  font-variant-numeric: tabular-nums lining-nums;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+h2 { font-size: 1.375rem; font-weight: 400; line-height: 1.2; }
+
+.nur-vorlesen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+#spiel {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+}
+#spiel.zieht { cursor: grabbing; }
+[data-modus="setzen"] #spiel:not(.zieht) { cursor: crosshair; }
+
+svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* --- Knöpfe --- */
+button {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 180ms var(--feder), background-color 180ms var(--feder);
+}
+button:active { transform: scale(0.96); }
+button:focus-visible { outline: 3px solid var(--text); outline-offset: -4px; }
+
+.symbol { display: grid; place-items: center; width: 52px; height: 52px; padding: 0; }
+.haupt, .neben, .gefahr { min-height: 48px; padding: 8px 16px; font-size: 1.0625rem; line-height: 1.2; }
+.haupt { background: var(--accent); color: #fff; }
+.neben { border: 2px solid var(--border); }
+
+/* Führt in den ersten Schritten zum richtigen Knopf */
+#bauen.tipp, #zeit.tipp, #truppen.tipp, #auswahl .tipp { box-shadow: 0 0 0 3px var(--text); }
+.leise { min-height: 44px; padding: 0 12px; color: var(--muted); }
+.gefahr { background: var(--danger); color: #fff; }
+button[aria-disabled="true"] { background: var(--bg); color: var(--muted); }
+.knoepfe { display: flex; gap: 8px; }
+.knoepfe > * { flex: 1; }
+
+/* --- Holztafeln --- */
+#kopf, #ansicht, #baumenue, #setzen, #tafel, #truppe, #truppen, #nacht, #zeit, #einfuehrung, #menue, #ende {
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.titelzeile { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; }
+
+#kopf {
+  position: fixed;
+  top: var(--oben);
+  left: var(--links);
+  right: var(--rechts);
+  display: flex;
+  width: fit-content;
+  max-width: 640px;
+  margin-inline: auto;
+}
+#kopf .symbol { border-left: 1px solid var(--border); border-radius: 0; }
+#vorrat { display: flex; padding: 0 4px; list-style: none; }
+#vorrat li {
+  display: grid;
+  grid-template: auto auto / 24px auto;
+  align-content: center;
+  column-gap: 8px;
+  min-width: 112px;
+  padding: 0 12px;
+}
+#vorrat svg { grid-row: 1 / 3; align-self: center; color: var(--muted); }
+#vorrat b { font-size: 1.125rem; font-weight: 400; line-height: 1.2; }
+#vorrat small { color: var(--muted); font-size: 0.8125rem; line-height: 1.2; white-space: nowrap; }
+
+#zeit {
+  position: fixed;
+  top: calc(var(--oben) + 64px);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px 0 12px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+#zeit:active { transform: translateX(-50%) scale(0.96); }
+#zeit svg { width: 20px; height: 20px; color: var(--muted); }
+[data-phase="nacht"] #zeit { background: var(--danger); }
+[data-phase="nacht"] #zeit svg { color: var(--text); fill: currentColor; }
+
+#hinweis {
+  position: fixed;
+  top: calc(var(--oben) + 116px);
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--rand));
+  padding: 8px 16px;
+  border-radius: 8px;
+  background: var(--bg);
+  text-align: center;
+  text-wrap: balance;
+  transform: translateX(-50%);
+  transition: opacity 250ms var(--feder);
+  pointer-events: none;
+}
+
+#ansicht { position: fixed; right: var(--rechts); bottom: var(--unten); display: flex; flex-direction: column; overflow: hidden; }
+#ansicht button { border-radius: 0; }
+#ansicht button + button { border-top: 1px solid var(--border); }
+#raster[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+#unten-links {
+  position: fixed;
+  left: var(--links);
+  bottom: var(--unten);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+#unten-links > * { pointer-events: auto; }
+
+#truppen { display: flex; overflow: hidden; }
+#truppen button { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 0 12px 0 4px; border-radius: 0; font-size: 1.125rem; }
+#truppen button + button { border-left: 1px solid var(--border); }
+#truppen img { width: 48px; height: 40px; pointer-events: none; }
+#truppen button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+#bauen {  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 0 24px 0 20px;
+  border: 2px solid var(--bg);
+  font-size: 1.25rem;
+}
+
+/* Welche Tafel zu sehen ist, steht im Modus */
+#baumenue, #setzen, #tafel, #truppe, #nacht { display: none; }
+#baumenue { position: fixed; left: var(--links); bottom: var(--unten); }
+[data-modus="menue"] #baumenue,
+[data-modus="setzen"] #setzen,
+[data-modus="truppe"] #truppe,
+[data-modus="nacht"] #nacht,
+[data-modus="auswahl"] #tafel { display: block; animation: herein 220ms var(--feder); }
+body:not([data-modus="frei"], [data-modus="truppe"]) #truppen,
+body:not([data-modus="frei"]) #bauen,
+:is([data-phase="sieg"], [data-phase="niederlage"]) :is(#bauen, #truppen, #zeit),
+[data-modus="menue"] #ansicht { display: none; }
+@keyframes herein { from { opacity: 0; transform: translateY(8px); } }
+
+#tafel, #setzen, #truppe, #nacht, #einfuehrung { width: min(360px, calc(100vw - var(--links) - var(--rechts) - 68px)); padding: 0 16px 16px; }
+#tafel .titelzeile, #nacht .titelzeile { margin-right: -16px; }
+#ganze-mauer { width: 100%; margin-top: 12px; }
+#setzen, #truppe { padding-top: 16px; }
+#einfuehrung { animation: herein 220ms var(--feder); }
+#einfuehrung h2 { font-size: 1rem; color: var(--muted); }
+#einfuehrung .titelzeile { min-height: 44px; margin-right: -12px; }
+body:not([data-modus="frei"]) #einfuehrung { display: none; }
+#truppe button { width: 100%; margin-top: 12px; }
+#setzen .knoepfe, #tafel-ausbau { margin-top: 12px; }
+#tafel-ausbau .knoepfe { margin-top: 8px; }
+#setzen-text, #tafel-text, #truppe-text, #nacht-text { color: var(--muted); }
+#welle { display: flex; flex-direction: column; gap: 4px; margin: 12px 0 0; padding: 0; list-style: none; }
+#welle li { display: grid; grid-template: auto auto / 56px 1fr; column-gap: 12px; align-items: center; padding: 4px 12px 4px 4px; border-radius: 4px; background: var(--bg); }
+#welle img { grid-row: 1 / 3; width: 56px; height: 46px; filter: brightness(1.4); } /* dunkle Kleider auf dunklem Holz */
+#welle b { align-self: end; font-weight: 400; line-height: 1.2; }
+#welle small { align-self: start; color: var(--muted); font-size: 0.875rem; line-height: 1.2; }
+#nacht-los { width: 100%; margin-top: 12px; }
+
+#baumenue { right: var(--rechts); max-width: 1000px; margin-inline: auto; padding: 0 8px 8px; }
+#baumenue .titelzeile { padding-left: 8px; margin-right: -8px; }
+#auswahl { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+#ausbildung { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 12px; }
+#auswahl button, #ausbildung button { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 4px 4px 8px; background: var(--bg); }
+#ausbildung img { width: 100%; max-width: 72px; aspect-ratio: 6 / 5; pointer-events: none; }
+#auswahl img { width: 100%; max-width: 104px; aspect-ratio: 6 / 5; pointer-events: none; }
+#auswahl button[aria-disabled="true"] img, #ausbildung button[aria-disabled="true"] img { opacity: 0.55; }
+
+#ausbau-text { display: flex; align-items: center; gap: 8px; }
+.kosten { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 0 8px; }
+.kosten span { display: inline-flex; align-items: center; gap: 4px; font-size: 0.9375rem; }
+.kosten svg { width: 16px; height: 16px; }
+.kosten .mangel { color: var(--mangel); }
+
+#menue, #ende { width: min(400px, calc(100vw - 32px)); margin: auto; padding: 24px; color: var(--text); }
+#menue::backdrop, #ende::backdrop { background: rgb(20 13 8 / 0.6); }
+#menue-mehr { display: grid; gap: 8px; margin-bottom: 8px; }
+#menue p, #ende p { margin: 8px 0 24px; color: var(--muted); }
+
+#laden {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 32px;
+  background: var(--bg);
+  font-size: 1.25rem;
+  text-align: center;
+  transition: opacity 300ms var(--feder), visibility 0s 300ms;
+}
+.weg { opacity: 0; pointer-events: none; }
+#laden.weg { visibility: hidden; }
+
+@media (hover: hover) {
+  .symbol:hover, .neben:hover, .leise:hover, #auswahl button:not([aria-disabled="true"]):hover, #ausbildung button:not([aria-disabled="true"]):hover, #truppen button:not([aria-pressed="true"]):hover { background: var(--border); }
+  .haupt:not([aria-disabled="true"]):hover { background: #285f9c; }
+  #raster[aria-pressed="true"]:hover { background: var(--accent); }
+}
+
+/* Hochformat und schmale Fenster */
+@media (max-width: 640px) {
+  #kopf { width: auto; }
+  #vorrat { flex: 1; padding: 0; }
+  #vorrat li { flex: 1; min-width: 0; padding: 0 4px 0 8px; grid-template-columns: 20px auto; column-gap: 4px; justify-content: start; }
+  #vorrat svg { width: 20px; height: 20px; }
+  #vorrat b { font-size: 1.0625rem; }
+  #vorrat small { font-size: 0.75rem; }
+  #auswahl { grid-template-columns: repeat(4, 1fr); }
+  #auswahl img { max-width: 80px; }
+}
+
+/* Handy quer: wenig Höhe */
+@media (max-height: 480px) {
+  #zeit { left: auto; right: var(--rechts); transform: none; }
+  #zeit:active { transform: scale(0.96); }
+  #hinweis { top: calc(var(--oben) + 64px); max-width: calc(100vw - 400px); }
+  #welle { flex-direction: row; }
+  #welle li { flex: 1; grid-template: auto / 1fr; padding: 4px; text-align: center; justify-items: center; }
+  #welle img { grid-row: auto; }
+  #welle small { font-size: 0.75rem; }
+  .titelzeile { min-height: 44px; }
+  .titelzeile .symbol { height: 44px; }
+  #auswahl img { max-width: 72px; }
+  #ausbildung img { max-width: 52px; }
+  #ausbildung { margin-top: 8px; }
+  #tafel, #setzen, #nacht, #einfuehrung { padding-bottom: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
