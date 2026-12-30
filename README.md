@@ -8,4 +8,6 @@ Stand: Version 1, alle fünf Etappen gebaut.
 Alle Dateien liegen flach in einem Ordner und werden zusammen auf ein Webhosting geladen.
 Ein Doppelklick auf `index.html` genügt nicht, das Spiel braucht einen Webserver.
 
+Lässt sich als App installieren und startet dann auch ohne Internet. Nach jeder Änderung `VERSION` in `sw.js` erhöhen.
+
 Verwendet [Three.js](https://threejs.org) 0.188.0, MIT-Lizenz, siehe `three-LIZENZ.txt`.

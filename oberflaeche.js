@@ -232,6 +232,11 @@ export function baueOberflaeche(bilder, tun) {
       schreibe($('truppe-titel'), `${name} schicken`);
       schreibe($('truppe-text'), `Wähle den Ort, an dem sie stehen sollen. Stark gegen ${KRIEGER[schlaegt].name}.`);
     },
+    /** was: startet die Installation. null versteckt den Knopf. */
+    zeigeInstallieren(was) {
+      $('installieren').hidden = !was;
+      $('installieren').onclick = () => { $('menue').close(); was(); };
+    },
     zeigeTon(an) { schreibe($('ton'), an ? 'Ton ausschalten' : 'Ton einschalten'); },
     /** Laufender Schritt der Einführung. Ist sie vorbei, verschwindet die Tafel. */
     zeigeEinfuehrung(nummer) {

@@ -266,6 +266,16 @@ function starte() {
   addEventListener('pagehide', sichern);
   document.addEventListener('visibilitychange', () => { if (document.hidden) { sichern(); ton.schlafe(); } else if (ton.c) ton.wecke(); });
 
+  // --- Als App installieren -------------------------------------------------
+  addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault(); // der Knopf steht im Pausemenü
+    oberflaeche.zeigeInstallieren(() => { e.prompt(); oberflaeche.zeigeInstallieren(null); });
+  });
+  // Das iPhone kennt nur den Weg über «Teilen»
+  if (navigator.standalone === false) oberflaeche.zeigeInstallieren(() => oberflaeche.melde('Tippe in Safari auf «Teilen» und dann auf «Zum Home-Bildschirm»', 8000));
+  // Auf dem Testserver nicht, sonst zeigt er nach Änderungen die alte Fassung
+  if (!['localhost', '127.0.0.1'].includes(location.hostname)) navigator.serviceWorker?.register('sw.js').catch(() => {});
+
   // --- Bilder pro Sekunde ---------------------------------------------------
   // Ist das Gerät zu langsam, wird das Bild etwas weniger scharf gezeichnet
   const messung = { bilder: 0, zeit: 0, bilderProSekunde: 0 };
