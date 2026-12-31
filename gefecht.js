@@ -44,7 +44,7 @@ export function baueGefecht(szene, kamera) {
         const { x, z } = flaechenMitte(g.spalte, g.zeile, n);
         balken(x, (n === 1 ? 2.6 : 4.6 + n * 0.6) + (g.bauRest > 0 ? 0.8 : 0), z, 0.8 + n * 0.7, g.leben / ganz, EIGEN);
       }
-      const figur = (e, ganz, ton) => { if (e.leben < ganz - 0.5) balken(e.x, e.art === 'reiter' ? 4.4 : 2.7, e.z, 1.3, e.leben / ganz, ton); };
+      const figur = (e, ganz, ton) => { if (e.leben < ganz - 0.5) balken(e.x, { reiter: 4.4, hauptmann: 4.6 }[e.art] ?? 2.7, e.z, e.art === 'hauptmann' ? 2.6 : 1.3, e.leben / ganz, ton); };
       for (const k of spiel.krieger) figur(k, KRIEGER[k.art].leben, EIGEN);
       for (const r of spiel.raeuber) figur(r, raeuberLeben(spiel, r.art), RAEUBERROT);
       for (const n of [leer, voll]) n.instanceMatrix.needsUpdate = true;

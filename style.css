@@ -86,7 +86,7 @@ button[aria-disabled="true"] { background: var(--bg); color: var(--muted); }
 .knoepfe > * { flex: 1; }
 
 /* --- Holztafeln --- */
-#kopf, #ansicht, #baumenue, #setzen, #tafel, #truppe, #truppen, #nacht, #zeit, #einfuehrung, #menue, #ende {
+#kopf, #ansicht, #baumenue, #setzen, #tafel, #truppe, #truppen, #nacht, #zeit, #einfuehrung, #menue, #ende, #karte {
   border: 2px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
@@ -209,10 +209,10 @@ body:not([data-modus="frei"]) #einfuehrung { display: none; }
 #tafel-ausbau .knoepfe { margin-top: 8px; }
 #setzen-text, #tafel-text, #truppe-text, #nacht-text { color: var(--muted); }
 #welle { display: flex; flex-direction: column; gap: 4px; margin: 12px 0 0; padding: 0; list-style: none; }
-#welle li { display: grid; grid-template: auto auto / 56px 1fr; column-gap: 12px; align-items: center; padding: 4px 12px 4px 4px; border-radius: 4px; background: var(--bg); }
-#welle img { grid-row: 1 / 3; width: 56px; height: 46px; filter: brightness(1.4); } /* dunkle Kleider auf dunklem Holz */
+#welle li { display: grid; grid-template: auto auto auto / 56px 1fr; column-gap: 12px; align-items: center; padding: 4px 12px 4px 4px; border-radius: 4px; background: var(--bg); }
+#welle img { grid-row: 1 / 4; width: 56px; height: 46px; filter: brightness(1.4); } /* dunkle Kleider auf dunklem Holz */
 #welle b { align-self: end; font-weight: 400; line-height: 1.2; }
-#welle small { align-self: start; color: var(--muted); font-size: 0.875rem; line-height: 1.2; }
+#welle small { color: var(--muted); font-size: 0.875rem; line-height: 1.2; }
 #nacht-los { width: 100%; margin-top: 12px; }
 
 #baumenue { right: var(--rechts); max-width: 1000px; margin-inline: auto; padding: 0 8px 8px; }
@@ -231,9 +231,39 @@ body:not([data-modus="frei"]) #einfuehrung { display: none; }
 .kosten .mangel { color: var(--mangel); }
 
 #menue, #ende { width: min(400px, calc(100vw - 32px)); margin: auto; padding: 24px; color: var(--text); }
-#menue::backdrop, #ende::backdrop { background: rgb(20 13 8 / 0.6); }
+#menue::backdrop, #ende::backdrop, #karte::backdrop { background: rgb(20 13 8 / 0.6); }
 #menue-mehr { display: grid; gap: 8px; margin-bottom: 8px; }
 #menue p, #ende p { margin: 8px 0 24px; color: var(--muted); }
+
+/* --- Levelkarte und Abschluss --- */
+#karte { width: min(760px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 0 16px 16px; overflow: auto; scrollbar-color: var(--border) var(--surface); color: var(--text); }
+#karte .titelzeile { margin-right: -16px; }
+#karte-summe { margin-left: auto; color: var(--muted); }
+#karte-bild { position: relative; overflow: hidden; border-radius: 4px; }
+.landschaft { display: block; width: 100%; height: auto; stroke: none; }
+.landschaft .strasse { fill: none; stroke: #c9a873; stroke-width: 13; }
+.landschaft .zu { fill: var(--bg); opacity: 0.7; }
+.station { position: absolute; display: grid; justify-items: center; gap: 4px; width: 56px; padding: 0; transform: translate(-50%, -24px); }
+.station:active { transform: translate(-50%, -24px) scale(0.96); }
+.station:focus-visible { outline-offset: 2px; }
+.nummer { display: grid; place-items: center; width: 48px; height: 48px; border: 2px solid var(--text); border-radius: 8px; background: var(--surface); font-size: 1.375rem; line-height: 1; }
+.station[aria-pressed="true"] .nummer { background: var(--accent); color: #fff; }
+.gesperrt .nummer { border-color: var(--border); color: var(--muted); }
+.sterne { display: flex; padding: 0 4px; border-radius: 4px; background: var(--bg); }
+.stern { width: 16px; height: 16px; stroke: var(--muted); stroke-width: 1.5; }
+.stern.voll { fill: #e0b04a; stroke: #e0b04a; }
+#level { padding-top: 16px; }
+#level h3 { font-size: 1.25rem; font-weight: 400; line-height: 1.2; }
+#level-text, #level-angaben, #level-hinweis { color: var(--muted); }
+#level-angaben { margin: 8px 0; padding: 0; list-style: none; }
+#level-hinweis:not(:empty) { margin-top: 8px; }
+#level-los { width: 100%; margin-top: 12px; }
+#ende-sterne { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+#ende-sterne li { display: flex; align-items: center; gap: 12px; }
+#ende-sterne .fehlt { color: var(--muted); }
+#ende-sterne .stern { width: 28px; height: 28px; }
+#ende-sterne:not([hidden]) + p { margin-top: 16px; }
+#ende-ansehen { width: 100%; margin-top: 8px; }
 
 #laden {
   position: fixed;
@@ -267,16 +297,25 @@ body:not([data-modus="frei"]) #einfuehrung { display: none; }
   #auswahl img { max-width: 80px; }
 }
 
+/* Levelkarte: Bild und Angaben nebeneinander, wenn die Höhe knapp ist */
+@media (max-height: 720px) and (min-width: 641px) {
+  #karte { width: min(960px, calc(100vw - 24px)); }
+  #karte-inhalt { display: grid; grid-template-columns: 3fr 2fr; gap: 16px; align-items: start; }
+  #level { padding-top: 0; }
+}
+
 /* Handy quer: wenig Höhe */
 @media (max-height: 480px) {
   #zeit { left: auto; right: var(--rechts); transform: none; }
   #zeit:active { transform: scale(0.96); }
   #hinweis { top: calc(var(--oben) + 64px); max-width: calc(100vw - 400px); }
-  #welle { flex-direction: row; }
-  #welle li { flex: 1; grid-template: auto / 1fr; padding: 4px; text-align: center; justify-items: center; }
-  #welle img { grid-row: auto; }
-  #welle small { font-size: 0.75rem; }
+  #nacht { width: min(520px, calc(100vw - var(--links) - var(--rechts) - 68px)); }
+  #welle { display: grid; grid-template-columns: 1fr 1fr; margin-top: 8px; }
+  #welle li { grid-template-columns: 40px 1fr; column-gap: 8px; }
+  #welle img { width: 40px; height: 33px; }
+  #welle small { font-size: 0.8125rem; }
   .titelzeile { min-height: 44px; }
+
   .titelzeile .symbol { height: 44px; }
   #auswahl img { max-width: 72px; }
   #ausbildung img { max-width: 52px; }

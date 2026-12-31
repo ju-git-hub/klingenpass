@@ -18,12 +18,46 @@ export function vereinen(teile) {
   return ganz;
 }
 
-export function tanne() {
+/** schnee: Farbe der Schneedecke auf den Ästen, ohne Angabe keine */
+export function tanne(toene = [0x35692f, 0x3f7836, 0x4b873e], schnee) {
+  const teile = [{ form: new THREE.CylinderGeometry(0.16, 0.24, 1.1, 5).translate(0, 0.45, 0), ton: 0x6b4528 }];
+  [[1.25, 1.7, 1.65], [1.0, 1.5, 2.6], [0.7, 1.4, 3.5]].forEach(([r, h, y], i) => {
+    const kegel = (mass, hoch) => new THREE.ConeGeometry(r * mass, h * mass, 7).rotateY(i * 0.5).translate(0, y + h * (1 - mass) / 2 + hoch, 0);
+    teile.push({ form: kegel(1, 0), ton: toene[i] });
+    if (schnee) teile.push({ form: kegel(0.8, 0.07), ton: schnee });
+  });
+  return vereinen(teile);
+}
+
+/** Baum mit runder Krone aus mehreren Ballen. toene: hell und dunkel */
+export function laubbaum(zufall, [hell, dunkel]) {
+  const ballen = (r, x, y, z, ton, fein = 0) => ({ form: verbeulen(new THREE.IcosahedronGeometry(r, fein), r * 0.22, zufall).translate(x, y, z), ton });
   return vereinen([
-    { form: new THREE.CylinderGeometry(0.16, 0.24, 1.1, 5).translate(0, 0.45, 0), ton: 0x6b4528 },
-    { form: new THREE.ConeGeometry(1.25, 1.7, 7).translate(0, 1.65, 0), ton: 0x35692f },
-    { form: new THREE.ConeGeometry(1.0, 1.5, 7).rotateY(0.5).translate(0, 2.6, 0), ton: 0x3f7836 },
-    { form: new THREE.ConeGeometry(0.7, 1.4, 7).rotateY(1).translate(0, 3.5, 0), ton: 0x4b873e },
+    { form: new THREE.CylinderGeometry(0.13, 0.22, 1.9, 5).translate(0, 0.85, 0), ton: 0x5d412a },
+    ballen(1.05, 0, 2.7, 0, hell, 1),
+    ballen(0.78, 0.75, 2.2, 0.25, dunkel), ballen(0.75, -0.7, 2.25, 0.3, hell), ballen(0.72, 0.05, 2.15, -0.75, dunkel),
+  ]);
+}
+
+/** Baum ohne Blätter. */
+export function kahlbaum() {
+  const ast = (hoch, dreh, kipp, lang, dick) => ({
+    form: new THREE.CylinderGeometry(dick * 0.35, dick, lang, 4).translate(0, lang / 2, 0).rotateZ(kipp).rotateY(dreh).translate(0, hoch, 0), ton: 0x4f4338,
+  });
+  return vereinen([
+    { form: new THREE.CylinderGeometry(0.1, 0.26, 2.6, 5).translate(0, 1.2, 0), ton: 0x463a30 },
+    ast(2.4, 0.4, 0.25, 1.5, 0.1), ast(2.3, 3.3, 0.5, 1.4, 0.1), ast(1.7, 1.7, 0.95, 1.5, 0.11), ast(1.5, 4.4, 1, 1.3, 0.1),
+    ast(2, 5.4, 0.8, 1.2, 0.09), ast(1.2, 2.8, 1.1, 0.9, 0.08),
+  ]);
+}
+
+/** Gedrungene Föhre mit flachen Kronen. */
+export function foehre(zufall) {
+  const krone = (r, x, y, z, ton) => ({ form: verbeulen(new THREE.IcosahedronGeometry(r, 0), r * 0.3, zufall).scale(1, 0.5, 1).translate(x, y, z), ton });
+  const stamm = (lang, kipp, x, y) => ({ form: new THREE.CylinderGeometry(0.1, 0.18, lang, 5).translate(0, lang / 2, 0).rotateZ(kipp).translate(x, y, 0), ton: 0x6d4a32 });
+  return vereinen([
+    stamm(1.5, 0.22, 0, 0), stamm(1.3, -0.5, -0.3, 1.3), stamm(0.9, 0.9, -0.2, 1.1),
+    krone(1, 0.4, 2.6, 0, 0x55753a), krone(0.75, -1, 1.9, 0.2, 0x4b6a34), krone(0.6, 0, 2, -0.6, 0x5f7f40),
   ]);
 }
 
@@ -39,18 +73,34 @@ export function verbeulen(form, mass, zufall) {
   return form;
 }
 
-export function felsblock(zufall) {
-  return vereinen([{ form: verbeulen(new THREE.IcosahedronGeometry(1, 0), 0.5, zufall), ton: 0xffffff }]);
+export function felsblock(zufall, ton = 0xffffff) {
+  return vereinen([{ form: verbeulen(new THREE.IcosahedronGeometry(1, 0), 0.5, zufall), ton }]);
 }
 
-export function felspfeiler(zufall) {
+export function felspfeiler(zufall, ton = 0xffffff) {
   const form = new THREE.CylinderGeometry(0.72, 1.05, 1, 6, 2).translate(0, 0.5, 0);
-  return vereinen([{ form: verbeulen(form, 0.3, zufall), ton: 0xffffff }]);
+  return vereinen([{ form: verbeulen(form, 0.3, zufall), ton }]);
 }
 
-export function grasbueschel() {
+/** Pfeiler aus Gesteinsschichten, eine Farbe pro Schicht. */
+export function schichtpfeiler(zufall, toene) {
+  const n = 6;
+  return vereinen(Array.from({ length: n }, (_, i) => {
+    const r = 1.06 - i * 0.05 + (zufall() - 0.5) * 0.14;
+    return { form: verbeulen(new THREE.CylinderGeometry(r - 0.04, r, 1.04 / n, 6), 0.07, zufall).translate(0, (i + 0.5) / n, 0), ton: toene[i % toene.length] };
+  }));
+}
+
+/** Färbt alles, was nach oben schaut, zum Beispiel mit Schnee. */
+export function bedecke(form, ton) {
+  const { normal, color } = form.attributes, farbe = new THREE.Color(ton);
+  for (let i = 0; i < normal.count; i++) if (normal.getY(i) > 0.6) color.setXYZ(i, farbe.r, farbe.g, farbe.b);
+  return form;
+}
+
+export function grasbueschel(ton = 0x6f9a3a) {
   const halm = (x, z, h, kipp) => ({
-    form: new THREE.ConeGeometry(0.07, h, 3).translate(0, h / 2, 0).rotateZ(kipp).translate(x, 0, z), ton: 0x6f9a3a,
+    form: new THREE.ConeGeometry(0.07, h, 3).translate(0, h / 2, 0).rotateZ(kipp).translate(x, 0, z), ton,
   });
   return vereinen([halm(0, 0, 0.6, 0), halm(0.14, 0.05, 0.45, -0.35), halm(-0.13, 0.08, 0.42, 0.35)]);
 }

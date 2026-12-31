@@ -1,45 +1,65 @@
 // Baut das sichtbare Tal aus karte.js auf.
 import * as THREE from './three.module.min.js';
-import { KARTE } from './werte.js';
+import { KARTE, LEVEL } from './werte.js';
+import { UMGEBUNGEN } from './umgebungen.js';
 import {
-  BACH, WEG, ZUFAHRT, BRUECKE, abstandZu, feldMitte, flaechenMitte, hinterRand, hoehe, istBebaubar,
+  BACH, WEG, ZUFAHRT, BRUECKE, abstandZu, feldMitte, flaechenMitte, hinterRand, hoehe, istBebaubar, istHindernis,
   passhoehe, randLinks, randRechts, rauschen, zufallsquelle,
 } from './karte.js';
-import { bruecke, felsblock, felspfeiler, grasbueschel, tanne, vielfach } from './modelle.js';
+import {
+  bedecke, bruecke, felsblock, felspfeiler, foehre, grasbueschel, kahlbaum, laubbaum, schichtpfeiler, tanne, vielfach,
+} from './modelle.js';
 
-const HIMMEL = 0xdfe6e4;
-// Licht am Tag und in der Nacht: Himmel, Sonne oder Mond, Umgebung
-const LICHT = {
-  tag: { himmel: HIMMEL, sonne: 0xffe3b8, staerke: 3.1, oben: 0xcfe0f0, unten: 0x7d7a4e, umgebung: 1.5 },
-  nacht: { himmel: 0x1b2740, sonne: 0xb4c8ee, staerke: 1.75, oben: 0x93abd2, unten: 0x46506a, umgebung: 1.4 },
+// Leichte Unterschiede für Teile, deren Form schon Farbe hat
+const HELL = [0xffffff, 0xf0f0f0, 0xe2e2e2, 0xf8f8f8];
+const DUNKELGRUEN = [0x2f5233, 0x375d39, 0x416a41];
+const BAEUME = {
+  tanne: () => tanne(),
+  tanneDunkel: () => tanne(DUNKELGRUEN),
+  tanneSchnee: () => tanne(DUNKELGRUEN, 0xf4f8fc),
+  laubOrange: (zufall) => laubbaum(zufall, [0xd9772b, 0xc4611f]),
+  laubRot: (zufall) => laubbaum(zufall, [0xb8432b, 0x9c3424]),
+  laubGelb: (zufall) => laubbaum(zufall, [0xe0a835, 0xca8f28]),
+  kahl: () => kahlbaum(),
+  foehre: (zufall) => foehre(zufall),
 };
-export const FELSTOENE = [0x9c968c, 0xa8a196, 0x8d8982, 0xb0a79a];
 
-export function baueWelt(szene) {
-  const zufall = zufallsquelle(KARTE.zufall);
-  szene.background = new THREE.Color(HIMMEL);
-  szene.fog = new THREE.Fog(HIMMEL, 120, 330);
+/** Baut die Landschaft eines Levels. entferne() räumt sie wieder weg. */
+export function baueWelt(szene, level) {
+  const zufall = zufallsquelle(KARTE.zufall), art = UMGEBUNGEN[LEVEL[level - 1].umgebung];
+  szene.background = new THREE.Color(art.licht.tag.himmel);
+  szene.fog = new THREE.Fog(art.licht.tag.himmel, 120, 330);
 
-  const boden = baueBoden(zufall);
-  const licht = baueLicht();
-  szene.add(boden, licht.sonne, licht.sonne.target, licht.umgebung);
-  szene.add(band(WEG, 1.5, 0.05, 0x9d8566, zufall, 0.45), band(ZUFAHRT, 1.3, 0.06, 0x9d8566, zufall, 0.4));
-  szene.add(band(BACH, 3.1, -0.42, 0x4f9fc4, zufall, 0));
-  szene.add(bruecke(BRUECKE), ...baueFelsen(zufall), ...bauePflanzen(zufall));
+  const alles = new THREE.Group();
+  const boden = baueBoden(zufall, art);
+  const licht = baueLicht(art.licht);
+  alles.add(boden, licht.sonne, licht.sonne.target, licht.umgebung);
+  alles.add(band(WEG, 1.5, 0.05, art.weg, zufall, 0.45), band(ZUFAHRT, 1.3, 0.06, art.weg, zufall, 0.4));
+  alles.add(band(BACH, 3.1, -0.42, art.bach, zufall, 0));
+  alles.add(bruecke(BRUECKE), ...baueFelsen(zufall, art), ...bauePflanzen(zufall, art, level));
 
-  const schaum = baueSchaum(zufall);
-  const raster = baueRaster();
+  const schaum = baueSchaum(zufall, art.schaum);
+  const raster = baueRaster(level, art.raster);
   const auswahl = baueAuswahl();
-  szene.add(schaum.netz, raster, auswahl.gruppe);
+  const wetter = art.wetter && baueWetter(zufall, art.wetter);
+  alles.add(schaum.netz, raster, auswahl.gruppe, ...baueHindernisse(zufall, art, LEVEL[level - 1].hindernis));
+  if (wetter) alles.add(wetter.netz);
+  szene.add(alles);
 
   return {
+    level,
     boden,
     raster,
+    nebel: art.nebel,
     zeigeAuswahl: auswahl.zeige,
-    bewege: schaum.bewege,
+    bewege(dt) { schaum.bewege(dt); wetter?.bewege(dt); },
+    entferne() {
+      szene.remove(alles);
+      alles.traverse((teil) => { teil.geometry?.dispose(); teil.material?.dispose(); if (teil.isInstancedMesh || teil.isLight) teil.dispose(); });
+    },
     /** t: 0 ist Tag, 1 ist Nacht. Die Schatten bleiben, wo sie sind. */
     setzeNacht(t) {
-      const { tag, nacht } = LICHT, misch = (ziel, art) => ziel.setHex(tag[art]).lerp(farbe.setHex(nacht[art]), t);
+      const { tag, nacht } = art.licht, misch = (ziel, art) => ziel.setHex(tag[art]).lerp(farbe.setHex(nacht[art]), t);
       misch(szene.background, 'himmel');
       misch(licht.sonne.color, 'sonne'); misch(licht.umgebung.color, 'oben'); misch(licht.umgebung.groundColor, 'unten');
       const abend = 4 * t * (1 - t); // dazwischen färbt sich alles warm
@@ -47,6 +67,7 @@ export function baueWelt(szene) {
       szene.background.lerp(farbe.setHex(0xe8a06a), abend * 0.45); szene.fog.color.copy(szene.background);
       licht.sonne.intensity = tag.staerke + (nacht.staerke - tag.staerke) * t;
       licht.umgebung.intensity = tag.umgebung + (nacht.umgebung - tag.umgebung) * t;
+      wetter?.netz.material.color.setHex(art.wetter.ton).multiplyScalar(1 - 0.5 * t);
     },
   };
 }
@@ -54,8 +75,8 @@ const farbe = new THREE.Color();
 
 // --- Licht ----------------------------------------------------------------
 
-function baueLicht() {
-  const sonne = new THREE.DirectionalLight(LICHT.tag.sonne, LICHT.tag.staerke);
+function baueLicht({ tag }) {
+  const sonne = new THREE.DirectionalLight(tag.sonne, tag.staerke);
   sonne.position.set(-62, 74, 34);
   sonne.target.position.set(-6, 0, -8);
   sonne.castShadow = true;
@@ -65,24 +86,24 @@ function baueLicht() {
   sonne.shadow.bias = -0.0006;
   sonne.shadow.normalBias = 0.08;
   sonne.shadow.radius = 3;
-  return { sonne, umgebung: new THREE.HemisphereLight(LICHT.tag.oben, LICHT.tag.unten, LICHT.tag.umgebung) };
+  return { sonne, umgebung: new THREE.HemisphereLight(tag.oben, tag.unten, tag.umgebung) };
 }
 
 // --- Boden ----------------------------------------------------------------
 
 /** Feines Netz im Tal, grobes für die Berge ringsum. */
-function baueBoden(zufall) {
+function baueBoden(zufall, art) {
   const tal = { links: -56, rechts: 40, hinten: -206, vorne: 104 };
   const gruppe = new THREE.Group();
   gruppe.add(
-    bodennetz(tal, 1.3, zufall),
-    bodennetz({ links: -188, rechts: 172, hinten: -230, vorne: 112 }, 6, zufall, (x, z) => (
+    bodennetz(tal, 1.3, zufall, art),
+    bodennetz({ links: -188, rechts: 172, hinten: -230, vorne: 112 }, 6, zufall, art, (x, z) => (
       x > tal.links + 1 && x + 6 < tal.rechts - 1 && z > tal.hinten + 1 && z + 6 < tal.vorne - 1)),
   );
   return gruppe;
 }
 
-function bodennetz({ links, rechts, hinten, vorne }, schritt, zufall, auslassen = () => false) {
+function bodennetz({ links, rechts, hinten, vorne }, schritt, zufall, art, auslassen = () => false) {
   const linien = (von, bis) => Array.from({ length: Math.ceil((bis - von) / schritt) + 1 }, (_, i) => von + i * schritt);
   const xs = linien(links, rechts), zs = linien(hinten, vorne);
   const punkte = zs.map((z) => xs.map((x) => {
@@ -95,7 +116,7 @@ function bodennetz({ links, rechts, hinten, vorne }, schritt, zufall, auslassen 
     orte.push(...a, ...b, ...c);
     const steil = ac.subVectors(c, a).cross(ab.subVectors(b, a)).normalize().negate().y;
     const x = (a.x + b.x + c.x) / 3, y = (a.y + b.y + c.y) / 3, z = (a.z + b.z + c.z) / 3;
-    bodenfarbe(farbe, x, y - passhoehe(z), z, steil, zufall());
+    bodenfarbe(farbe, x, y - passhoehe(z), z, steil, zufall(), art);
     for (let i = 0; i < 3; i++) farben.push(farbe.r, farbe.g, farbe.b);
   };
   for (let j = 0; j < zs.length - 1; j++) {
@@ -114,12 +135,12 @@ function bodennetz({ links, rechts, hinten, vorne }, schritt, zufall, auslassen 
   return netz;
 }
 
-function bodenfarbe(farbe, x, y, z, steil, streuung) {
+function bodenfarbe(farbe, x, y, z, steil, streuung, { fels, schichten, felsAb, gipfel, ufer, wiese }) {
   let ton;
-  if (y > 25 + rauschen(x * 0.08, z * 0.08) * 12 && steil > 0.4) ton = 0xf1f4f7;
-  else if (y < -0.12) ton = 0x9b7f58;
-  else if (steil < 0.7 || y > 21) ton = FELSTOENE[Math.floor(streuung * 3)];
-  else ton = rauschen(x * 0.07, z * 0.07) > 0.5 ? 0x86ab48 : 0x7da342;
+  if (gipfel && y > gipfel.ab + rauschen(x * 0.08, z * 0.08) * 12 && steil > 0.4) ton = gipfel.ton;
+  else if (y < -0.12) ton = ufer;
+  else if (steil < 0.7 || y > felsAb) ton = fels[schichten ? Math.floor(y / 1.7 + rauschen(x * 0.05, z * 0.05)) % fels.length : Math.floor(streuung * 3)];
+  else ton = rauschen(x * 0.07, z * 0.07) > 0.5 ? wiese[0] : wiese[1];
   farbe.setHex(ton).multiplyScalar(0.97 + streuung * 0.06);
 }
 
@@ -146,13 +167,13 @@ function band(linie, halbeBreite, y, ton, zufall, unruhe) {
 }
 
 /** Helle Flecken, die mit dem Bach treiben. */
-function baueSchaum(zufall) {
+function baueSchaum(zufall, ton) {
   const anzahl = 130, flecken = [];
   for (let i = 0; i < anzahl; i++) {
     flecken.push({ ort: zufall(), quer: (zufall() - 0.5) * 3.8, gross: 0.5 + zufall() * 0.9, tempo: 0.85 + zufall() * 0.3 });
   }
   const form = new THREE.CircleGeometry(0.32, 5).rotateX(-Math.PI / 2);
-  const netz = new THREE.InstancedMesh(form, new THREE.MeshLambertMaterial({ color: 0xb9dfec }), anzahl);
+  const netz = new THREE.InstancedMesh(form, new THREE.MeshLambertMaterial({ color: ton }), anzahl);
   netz.frustumCulled = false;
   const ding = new THREE.Object3D();
   const bewege = (dt) => {
@@ -173,10 +194,38 @@ function baueSchaum(zufall) {
   return { netz, bewege };
 }
 
+/** Schnee oder Blätter in der Luft. Bei reduzierter Bewegung bleibt es unsichtbar, weil niemand bewege ruft. */
+function baueWetter(zufall, { ton, anzahl, gross, fall, wind }) {
+  const breit = 120, hoch = 34, orte = new Float32Array(anzahl * 3), eigen = Array.from({ length: anzahl }, () => 0.7 + zufall() * 0.6);
+  for (let i = 0; i < anzahl; i++) orte.set([(zufall() - 0.5) * breit, zufall() * hoch, (zufall() - 0.5) * breit], i * 3);
+  const form = new THREE.BufferGeometry(), ort = new THREE.BufferAttribute(orte, 3);
+  form.setAttribute('position', ort);
+  const netz = new THREE.Points(form, new THREE.PointsMaterial({ color: ton, size: gross }));
+  netz.frustumCulled = netz.visible = false;
+  let zeit = 0;
+  return {
+    netz,
+    bewege(dt) {
+      netz.visible = true;
+      zeit += dt;
+      for (let i = 0; i < anzahl; i++) {
+        const x = orte[i * 3] + (wind + Math.sin(zeit * eigen[i] + i) * 0.8) * dt, y = orte[i * 3 + 1] - fall * eigen[i] * dt;
+        orte[i * 3] = x > breit / 2 ? x - breit : x;
+        orte[i * 3 + 1] = y < 0 ? y + hoch : y;
+      }
+      ort.needsUpdate = true;
+    },
+  };
+}
+
 // --- Felsen und Pflanzen --------------------------------------------------
 
-function baueFelsen(zufall) {
-  const ton = () => FELSTOENE[Math.floor(zufall() * FELSTOENE.length)];
+/** Ein Felsblock in der Farbe der Landschaft. Nur im Alpental färben ihn die einzelnen Stellen. */
+const blockform = (zufall, { fels, decke, schichten }, i) => (decke ? bedecke(felsblock(zufall, fels[i]), decke) : felsblock(zufall, schichten ? fels[i] : 0xffffff));
+const felston = (zufall, { fels, decke, schichten }) => { const toene = decke || schichten ? HELL : fels; return toene[Math.floor(zufall() * toene.length)]; };
+
+function baueFelsen(zufall, art) {
+  const { fels, decke, schichten } = art, ton = () => felston(zufall, art);
   const pfeiler = [[], []], bloecke = [[], []];
   const block = (x, z, gross) => bloecke[zufall() < 0.5 ? 0 : 1].push({
     x, z, y: hoehe(x, z) + gross * 0.25, breite: gross, hoehe: gross * (0.7 + zufall() * 0.4),
@@ -199,14 +248,42 @@ function baueFelsen(zufall) {
     const [x, z] = BACH[i], seite = zufall() < 0.5 ? -1 : 1;
     if (Math.abs(z - BRUECKE.z) > 4) block(x + seite * (2.5 + zufall() * 0.9), z, 0.3 + zufall() * 0.5);
   }
+  const pfeilerform = (i) => (schichten ? schichtpfeiler(zufall, fels) : decke ? bedecke(felspfeiler(zufall, fels[i]), decke) : felspfeiler(zufall));
   return [
-    vielfach(felspfeiler(zufall), pfeiler[0]), vielfach(felspfeiler(zufall), pfeiler[1]),
-    vielfach(felsblock(zufall), bloecke[0]), vielfach(felsblock(zufall), bloecke[1]),
+    vielfach(pfeilerform(0), pfeiler[0]), vielfach(pfeilerform(1), pfeiler[1]),
+    vielfach(blockform(zufall, art, 0), bloecke[0]), vielfach(blockform(zufall, art, 1), bloecke[1]),
   ];
 }
 
-function bauePflanzen(zufall) {
-  const baeume = [], gras = [];
+/** Felsblöcke oder Tümpel auf der Bauwiese. */
+function baueHindernisse(zufall, art, hindernis) {
+  if (!hindernis) return [];
+  if (hindernis.art === 'felsblock') {
+    const bloecke = hindernis.orte.flatMap(([x, z, r]) => [[0, 0, 0.72], [0.62, 0.3, 0.4], [-0.55, 0.45, 0.36], [0.1, -0.68, 0.34]].map(([dx, dz, gross]) => ({
+      x: x + dx * r, z: z + dz * r, y: gross * r * 0.3, breite: gross * r, hoehe: gross * r * 0.85, drehung: zufall() * 6, ton: felston(zufall, art),
+    })));
+    return [vielfach(blockform(zufall, art, 0), bloecke)];
+  }
+  const schilf = [];
+  const flaeche = (mass, y, ton) => {
+    const formen = hindernis.orte.map(([x, z, r]) => ({ x, z, y, breite: r * mass, drehung: x + z }));
+    const form = new THREE.CircleGeometry(1, 11).rotateX(-Math.PI / 2), ort = form.attributes.position, wackeln = [1, 0.9, 0.98, 0.86, 0.95, 1, 0.88, 0.97, 0.9, 1, 0.92];
+    for (let i = 1; i < ort.count; i++) { const w = wackeln[(i - 1) % 11]; ort.setXYZ(i, ort.getX(i) * w, 0, ort.getZ(i) * w); }
+    const netz = vielfach(form, formen, { schatten: false });
+    netz.material.color.setHex(ton);
+    return netz;
+  };
+  for (const [x, z, r] of hindernis.orte) {
+    for (let i = 0; i < 16; i++) {
+      const w = zufall() * Math.PI * 2, d = r * (0.82 + zufall() * 0.2);
+      schilf.push({ x: x + Math.cos(w) * d, z: z + Math.sin(w) * d, y: 0, breite: 1.1, hoehe: 1.8 + zufall() * 1.2, drehung: zufall() * 6 });
+    }
+  }
+  return [flaeche(1, 0.03, art.ufer), flaeche(0.86, 0.06, art.bach), vielfach(grasbueschel(art.gras.ton), schilf, { schatten: false })];
+}
+
+function bauePflanzen(zufall, art, level) {
+  const baeume = [], gras = [], laub = [], { arten, anzahl, einzeln } = art.baeume;
   const baum = (x, z) => {
     const gross = 0.95 + zufall() * 0.75, hell = 0.86 + zufall() * 0.28;
     baeume.push({
@@ -214,7 +291,7 @@ function bauePflanzen(zufall) {
       ton: new THREE.Color(hell, hell, hell * 0.95).getHex(),
     });
   };
-  for (let versuch = 0; versuch < 12000 && baeume.length < KARTE.baeume; versuch++) {
+  for (let versuch = 0; versuch < 12000 && baeume.length < anzahl; versuch++) {
     const x = -112 + zufall() * 200, z = -118 + zufall() * 190, d = hinterRand(x, z);
     if (d < 4 || d > 36 || rauschen(x * 0.06, z * 0.06 + 40) < 0.28) continue;
     if (baeume.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 5)) continue;
@@ -223,31 +300,48 @@ function bauePflanzen(zufall) {
   // Einzelne Bäume im Tal, nie auf Bauplätzen, Weg oder Bach
   for (let versuch = 0; versuch < 500; versuch++) {
     const x = -46 + zufall() * 78, z = -80 + zufall() * 140, d = hinterRand(x, z);
-    if (d > -1.8 || abstandZu(BACH, x, z) < 4.2 || abstandZu(WEG, x, z) < 3.2 || abstandZu(ZUFAHRT, x, z) < 3.5) continue;
+    if (d > -1.8 || abstandZu(BACH, x, z) < 4.2 || abstandZu(WEG, x, z) < 3.2 || abstandZu(ZUFAHRT, x, z) < 3.5 || istHindernis(x, z, level)) continue;
     if (x > KARTE.linksX - 2 && Math.abs(z) < 26) { if (gras.length < 220) gras.push(halm(x, z)); continue; }
-    if (zufall() < 0.3 && !baeume.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 6)) baum(x, z);
+    if (zufall() < einzeln && !baeume.some((b) => (b.x - x) ** 2 + (b.z - z) ** 2 < 6)) baum(x, z);
     else gras.push(halm(x, z));
   }
-  function halm(x, z) { return { x, y: 0, z, breite: 0.8 + zufall() * 0.7, drehung: zufall() * 6 }; }
-  return [vielfach(tanne(), baeume), vielfach(grasbueschel(), gras, { schatten: false })];
+  function halm(x, z) { return { x, y: 0, z, breite: 0.8 + zufall() * 0.7, hoehe: art.gras.hoehe, drehung: zufall() * 6 }; }
+  for (let versuch = 0; art.laub && versuch < 2600; versuch++) {
+    const x = -46 + zufall() * 78, z = -60 + zufall() * 110, ton = art.laub[Math.floor(zufall() * art.laub.length)];
+    // Die Blätter liegen in Gruppen, nicht überall
+    if (rauschen(x * 0.16, z * 0.16 + 70) < 0.62 || hinterRand(x, z) > -1 || abstandZu(BACH, x, z) < 3.8 || abstandZu(WEG, x, z) < 1.9) continue;
+    laub.push({ x, z, y: 0.045, breite: 0.13 + zufall() * 0.12, drehung: zufall() * 6, ton });
+  }
+  // Jeder Baum bekommt nach den Anteilen eine Art
+  const wahl = zufallsquelle(KARTE.zufall + 1), gruppen = arten.map(() => []);
+  for (const b of baeume) {
+    let rest = wahl(), i = 0;
+    while (i < arten.length - 1 && rest >= arten[i].anteil) rest -= arten[i++].anteil;
+    const gross = arten[i].gross ?? 1;
+    gruppen[i].push({ ...b, breite: b.breite * gross, hoehe: b.hoehe * gross });
+  }
+  const netze = arten.map(({ form }, i) => vielfach(BAEUME[form](zufall), gruppen[i]));
+  netze.push(vielfach(grasbueschel(art.gras.ton), gras, { schatten: false }));
+  if (laub.length) netze.push(vielfach(new THREE.CircleGeometry(1, 5).rotateX(-Math.PI / 2), laub, { schatten: false }));
+  return netze;
 }
 
 // --- Raster und Auswahl ---------------------------------------------------
 
-function baueRaster() {
+function baueRaster(level, ton = 0xf3e6cc) {
   const orte = [], h = KARTE.feld / 2, y = 0.07;
   for (let zeile = 0; zeile < KARTE.zeilen; zeile++) {
     for (let spalte = 0; spalte < KARTE.spalten; spalte++) {
-      if (!istBebaubar(spalte, zeile)) continue;
+      if (!istBebaubar(spalte, zeile, level)) continue;
       const { x, z } = feldMitte(spalte, zeile);
       orte.push(x - h, y, z - h, x + h, y, z - h, x - h, y, z - h, x - h, y, z + h);
-      if (!istBebaubar(spalte + 1, zeile)) orte.push(x + h, y, z - h, x + h, y, z + h);
-      if (!istBebaubar(spalte, zeile + 1)) orte.push(x - h, y, z + h, x + h, y, z + h);
+      if (!istBebaubar(spalte + 1, zeile, level)) orte.push(x + h, y, z - h, x + h, y, z + h);
+      if (!istBebaubar(spalte, zeile + 1, level)) orte.push(x - h, y, z + h, x + h, y, z + h);
     }
   }
   const form = new THREE.BufferGeometry();
   form.setAttribute('position', new THREE.Float32BufferAttribute(orte, 3));
-  const netz = new THREE.LineSegments(form, new THREE.LineBasicMaterial({ color: 0xf3e6cc, transparent: true, opacity: 0.5 }));
+  const netz = new THREE.LineSegments(form, new THREE.LineBasicMaterial({ color: ton, transparent: true, opacity: 0.5 }));
   netz.visible = false;
   return netz;
 }

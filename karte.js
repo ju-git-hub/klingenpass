@@ -1,6 +1,6 @@
 // Form des Tals. Reine Berechnung, ohne 3D-Darstellung.
 // x: links nach rechts, z: hinten (minus) nach vorne (plus), y: Höhe.
-import { KARTE } from './werte.js';
+import { KARTE, LEVEL } from './werte.js';
 
 // --- Hilfen ---------------------------------------------------------------
 
@@ -80,7 +80,10 @@ function zwischen(tabelle, z) {
 export const BACH = kurve([[3, -206], [0, -160], [-3, -118], [2, -75], [4, -56], [-2, -43], [-12, -33], [-22, -21], [-27, -7], [-27, 7],
   [-20, 20], [-10, 31], [0, 43], [6, 60], [9, 80], [10, 112]]);
 
-/** Talweg. Hier kommen später die Räuber, von hinten nach vorne. */
+/** Liegt diese Stelle auf der Seite des Bachs, auf der das Dorf steht? */
+export const istDorfseite = (x, z) => x > BACH.reduce((a, b) => (Math.abs(b[1] - z) < Math.abs(a[1] - z) ? b : a))[0];
+
+/** Talweg. Hier kommen die Räuber, vom Pass (hinten) oder vom anderen Ende (vorne). */
 export const WEG = kurve([[-8, -206], [-11, -160], [-13, -118], [-7, -75], [-5, -58], [-11, -46], [-21, -36], [-32, -23], [-37, -8], [-37, 6],
   [-31, 21], [-23, 35], [-22, 52], [-26, 75], [-28, 112]]);
 
@@ -158,13 +161,18 @@ for (let zeile = 0; zeile < KARTE.zeilen; zeile++) {
   }
 }
 
-export function istBebaubar(spalte, zeile) {
+/** Steht hier ein Felsblock oder Tümpel des Levels? rand: so viel Abstand dazu */
+export const istHindernis = (x, z, level, rand = 0) => !!LEVEL[level - 1].hindernis?.orte.some(([hx, hz, r]) => Math.hypot(x - hx, z - hz) < r + rand);
+
+export function istBebaubar(spalte, zeile, level = 1) {
   if (spalte < 0 || zeile < 0 || spalte >= KARTE.spalten || zeile >= KARTE.zeilen) return false;
-  return bebaubar[zeile * KARTE.spalten + spalte];
+  const { x, z } = feldMitte(spalte, zeile);
+  return bebaubar[zeile * KARTE.spalten + spalte] && !istHindernis(x, z, level, 0.9);
 }
 
 /** Was liegt an dieser Stelle? */
-export function gelaende(x, z) {
+export function gelaende(x, z, level = 1) {
+  if (istHindernis(x, z, level)) return LEVEL[level - 1].hindernis.art;
   if (Math.abs(x - BRUECKE.x) < BRUECKE.laenge / 2 && Math.abs(z - BRUECKE.z) < BRUECKE.breite / 2) return 'bruecke';
   if (abstandZu(BACH, x, z) < 2.8) return 'bach';
   if (abstandZu(WEG, x, z) < 1.7 || abstandZu(ZUFAHRT, x, z) < 1.5) return 'weg';
@@ -173,5 +181,5 @@ export function gelaende(x, z) {
   if (d > 3) return 'wald';
   if (d > -1.2) return 'felsen';
   const feld = feldBei(x, z);
-  return feld && istBebaubar(feld.spalte, feld.zeile) ? 'bauwiese' : 'wiese';
+  return feld && istBebaubar(feld.spalte, feld.zeile, level) ? 'bauwiese' : 'wiese';
 }

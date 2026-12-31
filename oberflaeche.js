@@ -1,17 +1,20 @@
 // Knöpfe und Anzeigen über dem Spiel. Rechnet nichts selbst, sondern zeigt, was logik.js liefert.
-import { GEBAEUDE, KRIEGER, RAEUBER, ROHSTOFFE, WELLEN } from './werte.js';
-import { HOECHSTE_STUFE, abrissErtrag, arbeiter, ausbauPlan, bewohner, ertrag, fehlt, heerGroesse, kriegerPlaetze, lebenVoll, lehrProblem, mauerZug, reicht, werteVon } from './logik.js';
-import { istVorbei, raeuberUebrig } from './kampf.js';
+import { GEBAEUDE, KRIEGER, LEVEL, RAEUBER, ROHSTOFFE, VORTEILE } from './werte.js';
+import { HOECHSTE_STUFE, abrissErtrag, arbeiter, ausbauPlan, bewohner, ertrag, fehlt, heerGroesse, istOffen, kriegerPlaetze, lebenVoll, lehrProblem, levelVon, mauerZug, proArbeiter, reicht, werteVon, wertung } from './logik.js';
+import { istLetzteNacht, istVorbei, raeuberUebrig, welleVon } from './kampf.js';
+import { baueLevelkarte, sternBild } from './levelkarte.js';
 import { SCHRITTE } from './einfuehrung.js';
 
 const ORTE = {
   bauwiese: ['Bauwiese', 'Hier ist Platz für ein Gebäude'],
-  wiese: ['Wiese', 'Zu nah an Bach, Weg oder Felsen zum Bauen'],
+  wiese: ['Wiese', 'Zu nah an Wasser, Weg oder Felsen zum Bauen'],
   bach: ['Bach', 'Nur über die Brücke kommt man hinüber'],
   bruecke: ['Brücke', 'Der einzige Zugang zum Dorf'],
   weg: ['Talweg', 'Über diesen Weg kommen die Räuber'],
-  wald: ['Wald', 'Tannen am Hang über dem Tal'],
+  wald: ['Wald', 'Am Hang über dem Tal'],
   felsen: ['Felsen', 'Hier kommt niemand hinauf'],
+  felsblock: ['Felsblock', 'Hier ist kein Platz für ein Gebäude'],
+  tuempel: ['Tümpel', 'Hier ist kein Platz für ein Gebäude'],
   berg: ['Berge', 'Sie schliessen das Tal ein'],
 };
 export const NAMEN = { holz: 'Holz', stein: 'Stein', nahrung: 'Nahrung' };
@@ -45,6 +48,18 @@ export function mangelText(spiel, kosten) {
   return `Es fehlt noch ${Object.entries(fehlt(spiel, kosten)).map(([art, n]) => `${n} ${NAMEN[art]}`).join(' und ')}`;
 }
 
+const prozent = (faktor) => Math.round(Math.abs(faktor - 1) * 100);
+/** Zum Beispiel: Gebäude halten 25 % mehr aus */
+const vorteilText = (name) => VORTEILE[name].text.replace('{} ', `${prozent(VORTEILE[name].faktor)}\u00a0`);
+
+/** Was in einem Level gilt, in kurzen Zeilen. */
+const angaben = ({ naechte, haerte, ertrag: liefert, besonders }) => [
+  `${naechte} Nächte, in der letzten kommt der Räuberhauptmann`,
+  haerte > 1 && `Räuber sind ${prozent(haerte)} % stärker`,
+  ...Object.entries(liefert).map(([art, f]) => `Betriebe liefern ${prozent(f)} % ${f > 1 ? 'mehr' : 'weniger'} ${NAMEN[art]}`),
+  besonders,
+].filter(Boolean);
+
 export function baueOberflaeche(bilder, tun) {
   let modus = 'frei', uhr = 0, tafel = null, welle = '', vorbei = false;
   const klick = (id, was) => $(id).addEventListener('click', was);
@@ -67,6 +82,36 @@ export function baueOberflaeche(bilder, tun) {
   klick('nacht-los', tun.beginneNacht);
   klick('ende-ansehen', () => $('ende').close());
   klick('ende-neu', () => { $('ende').close(); tun.neustart(); });
+  klick('ende-karte', () => { $('ende').close(); tun.zeigeKarte(); });
+
+  // --- Levelkarte ---
+  let wahl = 1, stand = null, gewarnt = false; // stand: { spiel, sterne }
+  const zeigeStationen = baueLevelkarte($('karte-bild'), (level) => { wahl = level; gewarnt = false; zeigeLevel(); });
+  function zeigeLevel() {
+    const { spiel, sterne } = stand, level = LEVEL[wahl - 1], offen = LEVEL.map((_, i) => istOffen(sterne, i + 1));
+    const zu = !offen[wahl - 1], hier = spiel.level === wahl && !istVorbei(spiel);
+    zeigeStationen(sterne, offen, wahl);
+    schreibe($('karte-summe'), `${sterne.reduce((a, b) => a + b, 0)} von ${LEVEL.length * 3} Sternen`);
+    schreibe($('level-titel'), `Level ${wahl}, ${level.name}`);
+    schreibe($('level-text'), level.text);
+    $('level-angaben').replaceChildren(...angaben(level).map((text) => Object.assign(document.createElement('li'), { textContent: text })));
+    $('level-vorteil').hidden = !level.vorteil;
+    if (level.vorteil) schreibe($('level-vorteil'), `${sterne[wahl - 1] ? 'Gewonnener Vorteil' : 'Vorteil nach dem Sieg'}: ${vorteilText(level.vorteil)}`);
+    schreibe($('level-hinweis'), zu ? `Gewinne zuerst Level ${wahl - 1}, ${LEVEL[wahl - 2].name}`
+      : hier ? `Dein Dorf ${spiel.phase === 'tag' ? 'steht vor' : 'kämpft in'} Nacht ${spiel.nacht}`
+        : gewarnt ? `Dein jetziges Dorf (${levelVon(spiel).name}) geht dabei verloren` : '');
+    $('level-los').hidden = zu;
+    schreibe($('level-los'), hier ? 'Weiterspielen' : gewarnt ? 'Trotzdem beginnen' : sterne[wahl - 1] ? 'Nochmals spielen' : 'Level beginnen');
+  }
+  klick('level-los', () => {
+    const { spiel } = stand, laeuft = !istVorbei(spiel), hier = laeuft && spiel.level === wahl;
+    // Ein laufendes Dorf geht verloren, darum zweimal drücken
+    if (laeuft && !hier && !gewarnt) { gewarnt = true; zeigeLevel(); return; }
+    $('karte').close();
+    if (!hier) tun.beginneLevel(wahl);
+  });
+  klick('karte-zu', () => $('karte').close());
+  klick('karte-auf', () => { $('menue').close(); tun.zeigeKarte(); });
   klick('ausbauen', tun.ausbauen);
   // Abreissen lässt sich nicht rückgängig machen, darum zweimal drücken
   let sicher = 0;
@@ -81,7 +126,7 @@ export function baueOberflaeche(bilder, tun) {
   klick('einfuehrung-neu', () => { $('menue').close(); tun.zeigeEinfuehrung(); });
   document.addEventListener('click', (e) => { if (e.target.closest('button')) tun.knopf(); }, true);
   klick('ganze-mauer', tun.ganzeMauer);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('menue').open) tun.schliessen(); });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) tun.schliessen(); });
 
   // --- Baumenü ---
   const karte = (ort, art, name, kosten, was) => {
@@ -117,7 +162,7 @@ export function baueOberflaeche(bilder, tun) {
     $('menue-normal').hidden = $('menue-mehr').hidden = an;
     $('menue-frage').hidden = !an;
     schreibe($('menue-titel'), an ? 'Wirklich neu beginnen?' : 'Pause');
-    schreibe($('menue-text'), an ? 'Dein jetziges Dorf geht dabei verloren.' : 'Dein Dorf wird automatisch auf diesem Gerät gespeichert.');
+    schreibe($('menue-text'), an ? 'Dein jetziges Dorf geht dabei verloren. Level und Sterne bleiben.' : 'Dein Dorf wird automatisch auf diesem Gerät gespeichert.');
   };
   klick('menue-auf', () => { if (vorbei) { $('ende').showModal(); return; } frage(false); $('menue').showModal(); $('weiterspielen').focus(); });
   klick('weiterspielen', () => $('menue').close());
@@ -175,20 +220,22 @@ export function baueOberflaeche(bilder, tun) {
     const uebrig = raeuberUebrig(spiel);
     schreibe($('zeit-text'), nachts ? `Nacht ${nacht}, noch ${uebrig} Räuber` : `Nacht ${nacht} in ${Math.floor(sekunden / 60)}:${String(sekunden % 60).padStart(2, '0')}`);
     if (modus !== 'nacht') return;
-    const arten = nachts ? [...spiel.raeuber.map((r) => r.art), ...spiel.wartend] : Object.entries(WELLEN[nacht - 1]).flatMap(([art, n]) => Array(n).fill(art));
-    schreibe($('nacht-titel'), `Nacht ${nacht} von ${WELLEN.length}`);
-    schreibe($('nacht-text'), nachts ? 'Diese Räuber sind noch übrig' : 'Diese Räuber kommen über den Talweg');
+    const alle = nachts ? [...spiel.raeuber, ...spiel.wartend] : welleVon(spiel), vorne = alle.filter((r) => r.vorne).length;
+    schreibe($('nacht-titel'), istLetzteNacht(spiel) ? `Nacht ${nacht}, die letzte` : `Nacht ${nacht} von ${levelVon(spiel).naechte}`);
+    schreibe($('nacht-text'), nachts ? 'Diese Räuber sind noch übrig' : vorne ? 'Sie kommen von beiden Seiten, vom Pass und aus dem Tal' : 'Sie kommen alle vom Pass');
     $('nacht-los').hidden = nachts;
-    const neu = `${nacht}/${arten.length}`;
+    const neu = `${spiel.level}/${nacht}/${alle.length}/${vorne}`;
     if (neu === welle) return;
     welle = neu;
-    $('welle').replaceChildren(...Object.keys(RAEUBER).filter((art) => arten.includes(art)).map((art) => {
-      const li = document.createElement('li'), bild = new Image(), name = document.createElement('b'), rat = document.createElement('small');
-      bild.src = bilder[`r_${art}`];
+    $('welle').replaceChildren(...Object.keys(RAEUBER).filter((art) => alle.some((r) => r.art === art)).map((art) => {
+      const li = document.createElement('li'), bild = new Image(), name = document.createElement('b'), woher = document.createElement('small'), rat = document.createElement('small');
+      const gruppe = alle.filter((r) => r.art === art), ausTal = gruppe.filter((r) => r.vorne).length, vomPass = gruppe.length - ausTal;
+      bild.src = bilder[art === 'dieb' ? 'r_beute' : `r_${art}`];
       bild.alt = '';
-      name.textContent = `${arten.filter((a) => a === art).length} ${RAEUBER[art].name}`;
-      rat.textContent = `Dagegen: ${Object.values(KRIEGER).find((k) => k.schlaegt === art).name}`;
-      li.append(bild, name, rat);
+      name.textContent = art === 'hauptmann' ? RAEUBER[art].name : `${gruppe.length} ${gruppe.length === 1 && art === 'dieb' ? 'Dieb' : RAEUBER[art].name}`;
+      woher.textContent = [vomPass && `${vomPass} vom Pass`, ausTal && `${ausTal} aus dem Tal`].filter(Boolean).join(', ');
+      rat.textContent = art === 'hauptmann' ? 'Kommt als Letzter. Dagegen: alle zusammen' : art === 'dieb' ? 'Stehlen Vorräte. Dagegen: Reiter' : `Dagegen: ${Object.values(KRIEGER).find((k) => k.schlaegt === art).name}`;
+      li.append(bild, name, woher, rat);
       return li;
     }));
   }
@@ -230,7 +277,7 @@ export function baueOberflaeche(bilder, tun) {
     zeigeTruppe(art) {
       const { name, schlaegt } = KRIEGER[art];
       schreibe($('truppe-titel'), `${name} schicken`);
-      schreibe($('truppe-text'), `Wähle den Ort, an dem sie stehen sollen. Stark gegen ${KRIEGER[schlaegt].name}.`);
+      schreibe($('truppe-text'), `Wähle, wo sie warten sollen. Kommen Räuber zur Brücke, greifen sie von selbst an. Stark gegen ${KRIEGER[schlaegt].name}.`);
     },
     /** was: startet die Installation. null versteckt den Knopf. */
     zeigeInstallieren(was) {
@@ -250,14 +297,32 @@ export function baueOberflaeche(bilder, tun) {
       else if (schritt.zeig) $(schritt.zeig).classList.add('tipp');
     },
     zeigeEnde(spiel) {
-      const sieg = spiel.phase === 'sieg';
-      schreibe($('ende-titel'), sieg ? 'Der Klingenpass ist sicher' : 'Das Dorfzentrum ist gefallen');
-      schreibe($('ende-text'), sieg ? `Dein Dorf hat alle ${WELLEN.length} Nächte überstanden.` : `Die Räuber haben dein Dorf in Nacht ${spiel.nacht} überrannt.`);
+      const sieg = spiel.phase === 'sieg', { name, vorteil } = levelVon(spiel);
+      const texte = ['Alle Nächte überstanden', 'Dorfzentrum mindestens halb heil', 'Kein Gebäude ausser Mauern verloren'];
+      $('ende-sterne').hidden = !sieg;
+      $('ende-karte').className = sieg ? 'haupt' : 'neben';
+      $('ende-neu').className = sieg ? 'neben' : 'haupt';
+      $('ende-sterne').replaceChildren(...wertung(spiel).map((gut, i) => {
+        const li = document.createElement('li');
+        li.classList.toggle('fehlt', !gut);
+        li.innerHTML = `${sternBild(gut)}<span class="nur-vorlesen">${gut ? 'Erreicht:' : 'Nicht erreicht:'}</span>`;
+        li.append(texte[i]);
+        return li;
+      }));
+      schreibe($('ende-titel'), !sieg ? 'Das Dorfzentrum ist gefallen' : vorteil ? `${name} ist verteidigt` : 'Der Klingenpass ist sicher');
+      schreibe($('ende-text'), !sieg ? `Die Räuber haben dein Dorf in Nacht ${spiel.nacht} überrannt.` : vorteil ? `Ab jetzt gilt in jedem neuen Dorf: ${vorteilText(vorteil)}` : 'Du hast die Räuber in ihrem Versteck besiegt.');
       $('hinweis').classList.add('weg');
-      if ($('menue').open) $('menue').close();
+      for (const id of ['menue', 'karte']) if ($(id).open) $(id).close();
       if (!$('ende').open) $('ende').showModal();
     },
-    istPause: () => $('menue').open,
+    /** level: welches zuerst gewählt ist */
+    zeigeKarte(spiel, sterne, level) {
+      stand = { spiel, sterne }; wahl = level; gewarnt = false;
+      zeigeLevel();
+      if (!$('karte').open) $('karte').showModal();
+      $('level-los').focus();
+    },
+    istPause: () => $('menue').open || $('karte').open,
     bereit() { $('laden').classList.add('weg'); },
   };
 }
@@ -273,7 +338,7 @@ function aufgabe(spiel, g) {
   if (werte.arbeiter) {
     const n = arbeiter(spiel).get(g.id);
     if (!n) return 'Steht still, es fehlen Bewohner. Baue ein Wohnhaus.';
-    return `${n} von ${werte.arbeiter} Arbeitern, ${n * werte.proArbeiter} ${NAMEN[art.liefert]} pro Minute`;
+    return `${n} von ${werte.arbeiter} Arbeitern, ${Math.round(n * proArbeiter(spiel, g))} ${NAMEN[art.liefert]} pro Minute`;
   }
   if (werte.bewohner) return `Platz für ${werte.bewohner} Bewohner`;
   if (g.art === 'kaserne') {
@@ -286,7 +351,7 @@ function aufgabe(spiel, g) {
 
 /** Zum Beispiel: 4 auf Stufe 1, 6 auf Stufe 2, 3 im Bau */
 function mauerText(liste) {
-  const teile = [1, 2, 3].map((stufe) => [liste.filter((g) => !g.bauRest && g.stufe === stufe).length, `auf Stufe ${stufe}`]);
+  const teile = Array.from({ length: HOECHSTE_STUFE }, (_, i) => i + 1).map((stufe) => [liste.filter((g) => !g.bauRest && g.stufe === stufe).length, `auf Stufe ${stufe}`]);
   teile.push([liste.filter((g) => g.bauRest > 0).length, 'im Bau']);
   return teile.filter(([n]) => n).map(([n, was]) => `${n} ${was}`).join(', ');
 }

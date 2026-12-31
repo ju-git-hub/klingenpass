@@ -57,6 +57,30 @@ function axtraeuber() {
   return s.kasten(0.08, 0.2, 0.3, -0.46, 0.7, 0.5, STAHL_DUNKEL).kasten(0.05, 0.42, 0.18, -0.46, 0.6, 0.72, STAHL);
 }
 
+/** Räuberhauptmann: Hörnerhelm, Pelzkragen, Umhang und eine Axt mit zwei Schneiden. */
+function hauptmann() {
+  const s = raeuberkoerper();
+  s.form(new THREE.SphereGeometry(0.35, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 1.01, 0), STAHL_DUNKEL).form(new THREE.CylinderGeometry(0.36, 0.36, 0.09, 8).translate(0, 1.04, 0), GOLD);
+  for (const x of [-1, 1]) {
+    s.strebe([x * 0.3, 1.12, 0], [x * 0.56, 1.2, 0], 0.15, HELL).strebe([x * 0.54, 1.16, 0], [x * 0.64, 1.52, 0.06], 0.1, HELL);
+    s.form(new THREE.IcosahedronGeometry(0.26, 0).translate(x * 0.36, 0.64, -0.02), FELL_DUNKEL);
+  }
+  s.form(new THREE.IcosahedronGeometry(0.3, 0).scale(1.3, 0.7, 0.8).translate(0, 0.68, -0.2), FELL_DUNKEL).kasten(0.7, 1.1, 0.07, 0, -0.45, -0.36, ROT_DUNKEL).kasten(0.2, 0.18, 0.08, 0, 0.1, 0.29, GOLD);
+  s.strebe([-0.46, -0.5, -0.05], [-0.46, 1.15, 0.6], 0.09, HOLZ_DUNKEL).kasten(0.1, 0.24, 0.24, -0.46, 0.86, 0.52, GOLD);
+  for (const [y, z] of [[0.72, 0.82], [1, 0.22]]) s.kasten(0.06, 0.56, 0.26, -0.46, y - 0.16, z, STAHL);
+  return s;
+}
+
+/** Dieb: Kapuze und Messer. Mit Beute trägt er einen grossen Sack auf dem Rücken. */
+function dieb(sack) {
+  const s = oberkoerper(TUCH, { rock: HOSE_BRAUN, saum: LEDER_DUNKEL, brust: TUCH, kragen: ROT_DUNKEL });
+  s.form(new THREE.IcosahedronGeometry(0.35, 1).translate(0, 0.99, -0.1), ROT_DUNKEL).form(new THREE.ConeGeometry(0.18, 0.28, 6).rotateX(-1.5).translate(0, 1.12, -0.46), ROT_DUNKEL);
+  s.kasten(0.42, 0.16, 0.08, 0, 0.8, 0.24, ROT_DUNKEL); // Tuch vor dem Mund
+  s.strebe([-0.46, -0.04, 0.2], [-0.46, 0.04, 0.6], 0.07, STAHL);
+  if (sack) s.form(new THREE.IcosahedronGeometry(0.52, 1).scale(1, 1.1, 0.85).translate(0.05, 0.5, -0.62), HELL).form(new THREE.ConeGeometry(0.2, 0.3, 6).translate(0.05, 1.16, -0.62), HELL).strebe([0.05, 1.04, -0.6], [0.4, 0.62, 0.16], 0.08, LEDER);
+  return s;
+}
+
 function raeuberschuetze() {
   return bogen(koecher(raeuberkoerper()));
 }
@@ -128,9 +152,15 @@ const FIGUREN = {
 Object.assign(FIGUREN, {
   r_schwert: { ...FIGUREN.schwert, bau: axtraeuber, bein: () => menschenbein(HOSE_BRAUN) },
   r_bogen: { ...FIGUREN.bogen, bau: raeuberschuetze, bein: () => menschenbein(HOSE_BRAUN) },
+  r_dieb: { ...FIGUREN.schwert, bau: () => dieb(false), bein: () => menschenbein(HOSE_BRAUN) },
+  r_beute: { ...FIGUREN.schwert, bau: () => dieb(true), bein: () => menschenbein(HOSE_BRAUN) },
+  r_hauptmann: { ...FIGUREN.schwert, bau: hauptmann, bein: () => menschenbein(HOSE_BRAUN) },
   r_reiter: { ...FIGUREN.reiter, bau: () => reiter(true), bein: () => pferdebein(FELL_DUNKEL, 0x3a2e27) },
 });
 export const RAEUBERFIGUREN = Object.keys(FIGUREN).filter((name) => name.startsWith('r_'));
+
+/** Ein Dieb mit Beute sieht anders aus. */
+const figurVon = (k) => (k.beute?.menge ? 'beute' : k.art);
 
 const HIEBZEIT = 0.35, FALLZEIT = 0.7; // Sekunden
 
@@ -201,13 +231,13 @@ export function baueHeer(szene) {
       for (const name of Object.keys(FIGUREN)) {
         const raeuber = name.startsWith('r_'), art = raeuber ? name.slice(2) : name;
         const truppe = truppen[name], figur = FIGUREN[name], seite = raeuber ? spiel.raeuber : spiel.krieger;
-        const liste = [...seite.filter((k) => k.art === art), ...gefallene.filter((g) => g.art === art && g.raeuber === raeuber)];
+        const liste = [...seite.filter((k) => figurVon(k) === art), ...gefallene.filter((g) => g.art === art && g.raeuber === raeuber)];
         const stelle = raeuber ? null : spiel.sammelpunkte[art];
         truppe.fahne.visible = !!stelle && spiel.krieger.some((k) => k.art === art);
         if (stelle) truppe.fahne.position.set(stelle.x, bodenhoehe(stelle.x, stelle.z), stelle.z);
         sorgeFuer(truppe, name, liste.length);
         if (!truppe.platz) continue;
-        const gross = art === 'reiter' ? 0.95 : 1.15, schwung = art === 'reiter' ? 1.9 : 2.6;
+        const gross = { reiter: 0.95, hauptmann: 1.9 }[art] ?? 1.15, schwung = art === 'reiter' ? 1.9 : 2.6;
         farbe.setHex(name === gewaehlt ? 0xdcebff : 0x16200c);
         liste.forEach((k, i) => {
           lebend.add(k.id);
@@ -232,7 +262,7 @@ export function baueHeer(szene) {
             bein.makeTranslation(x, figur.huefte, z).multiply(dreh.makeRotationX(Math.sin(h.schritt + Math.PI * (figur.beine.length === 2 ? n : n >> 1)) * h.ausschlag));
             truppe.beine.setMatrixAt(i * figur.beine.length + n, bein.premultiply(hier));
           });
-          const r = art === 'reiter' ? 0.95 : 0.6;
+          const r = { reiter: 0.95, hauptmann: 1 }[art] ?? 0.6;
           truppe.flecken.setMatrixAt(i, dreh.makeScale(r, 1, art === 'reiter' ? 1.3 : r).premultiply(hier.makeRotationY(h.winkel).setPosition(k.x, boden + 0.06, k.z)));
           truppe.flecken.setColorAt(i, farbe);
         });

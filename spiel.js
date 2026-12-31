@@ -1,9 +1,9 @@
 // Start: verbindet Spielregeln, Welt, Steuerung und Oberfläche.
 import * as THREE from './three.module.min.js';
-import { BEDIENUNG, GEBAEUDE, KAMERA, KRIEGER, SPEICHERN_ALLE, TAG, WELLEN } from './werte.js';
+import { BEDIENUNG, GEBAEUDE, KAMERA, KRIEGER, LEVEL, SPEICHERN_ALLE, TAG } from './werte.js';
 import { flaecheUm, feldBei, gelaende } from './karte.js';
 import * as logik from './logik.js';
-import { beginneNacht, istVorbei } from './kampf.js';
+import { beginneNacht, istLetzteNacht, istVorbei, welleVon } from './kampf.js';
 import { Speicher, ladeEinstellungen, sichereEinstellungen } from './speicher.js';
 import { Einfuehrung, SCHRITTE } from './einfuehrung.js';
 import { Ton } from './ton.js';
@@ -14,7 +14,7 @@ import { gebaeudeForm } from './haeuser.js';
 import { RAEUBERFIGUREN, baueHeer, figurForm } from './krieger.js';
 import { baueGefecht } from './gefecht.js';
 import { Steuerung } from './steuerung.js';
-import { baueOberflaeche, mangelText, zeigeFehler } from './oberflaeche.js';
+import { NAMEN, baueOberflaeche, mangelText, zeigeFehler } from './oberflaeche.js';
 
 function starte() {
   const flaeche = document.getElementById('spiel');
@@ -29,7 +29,7 @@ function starte() {
 
   const szene = new THREE.Scene();
   const kamera = new THREE.PerspectiveCamera(KAMERA.blickwinkel, 1, 2, 420);
-  const welt = baueWelt(szene);
+  let welt = null; // die Landschaft des laufenden Levels
   const dorf = baueDorf(szene, () => { zeichner.shadowMap.needsUpdate = true; });
 
   const heer = baueHeer(szene), gefecht = baueGefecht(szene, kamera), effekte = baueEffekte(szene);
@@ -46,10 +46,21 @@ function starte() {
   // --- Spielstand ---------------------------------------------------------
   const speicher = new Speicher(), geladen = speicher.laden();
   let spiel = geladen.spiel ?? logik.neuesSpiel();
+  const { sterne } = geladen; // beste Wertung je Level
+  /** Hält die Sterne eines gewonnenen Levels fest. */
+  const verbuche = () => { sterne[spiel.level - 1] = Math.max(sterne[spiel.level - 1], logik.sterneVon(spiel)); };
+  verbuche(); // ein altes Dorf kann schon gewonnen haben
+  const zeigeWelt = () => {
+    if (welt?.level === spiel.level) return;
+    welt?.entferne();
+    welt = baueWelt(szene, spiel.level);
+    zeichner.shadowMap.needsUpdate = true;
+  };
+  zeigeWelt();
   let speichernGeht = true, seitSpeichern = 0;
   const sichern = () => {
     seitSpeichern = 0;
-    const gut = speicher.sichern(spiel);
+    const gut = speicher.sichern(spiel, sterne);
     if (!gut && speichernGeht) {
       oberflaeche.melde(speicher.veraltet
         ? 'Dein Dorf läuft in einem anderen Fenster weiter. Hier wird nicht mehr gespeichert, lade die Seite neu.'
@@ -87,7 +98,7 @@ function starte() {
     if (vorhaben) zeigeVorhaben();
     if (einfuehrung.laeuft && einfuehrung.pruefe(spiel)) {
       zeigeSchritt();
-      if (!einfuehrung.laeuft) oberflaeche.melde(`Das war alles. Überstehe ${WELLEN.length} Nächte, dann hast du gewonnen.`, 7000);
+      if (!einfuehrung.laeuft) oberflaeche.melde(`Das war alles. Überstehe ${logik.levelVon(spiel).naechte} Nächte, dann hast du gewonnen.`, 7000);
     }
   };
   const raeumeAuf = () => {
@@ -176,7 +187,7 @@ function starte() {
     const haus = dorf.treffer(steuerung.strahl), boden = steuerung.strahl.intersectObject(welt.boden)[0];
     if (haus && (!boden || haus.abstand < boden.distance + 1)) return tippeGebaeude(haus.id);
     if (!boden) return schliessen();
-    const { x, z } = boden.point, art = gelaende(x, z);
+    const { x, z } = boden.point, art = gelaende(x, z, spiel.level);
     raeumeAuf();
     if (art === 'bauwiese') welt.zeigeAuswahl(feldBei(x, z));
     oberflaeche.zeigeOrt(art);
@@ -232,17 +243,35 @@ function starte() {
       if (!logik.reisseAb(spiel, ...gewaehlt)) return;
       ton.spiele('abriss'); sichern(); schliessen(); zeigeAlles();
     },
-    neustart() { spiel = logik.neuesSpiel(); sichern(); schliessen(); steuerung.startAnsicht(); zeigeAlles(); },
+    neustart: () => beginneLevel(spiel.level),
+    beginneLevel,
+    zeigeKarte() {
+      schliessen();
+      // Nach einem Sieg geht es beim nächsten Level weiter
+      oberflaeche.zeigeKarte(spiel, sterne, spiel.phase === 'sieg' ? Math.min(LEVEL.length, spiel.level + 1) : spiel.level);
+    },
   });
+
+  function beginneLevel(level) {
+    spiel = logik.neuesSpiel(level, logik.vorteileVon(sterne));
+    zeigeWelt();
+    sichern(); schliessen(); steuerung.startAnsicht(); zeigeAlles();
+    oberflaeche.melde(`Level ${level}, ${logik.levelVon(spiel).name}`, 5000);
+  }
 
   /** Meldet, was gerade geschehen ist. */
   function melde(ereignisse) {
     const hat = (was) => ereignisse.some((e) => e.was === was);
     const zerstoert = ereignisse.find((e) => e.was === 'zerstoert' && e.art !== 'mauer');
-    if (hat('sieg') || hat('niederlage')) { sichern(); schliessen(); zeigeAlles(); oberflaeche.zeigeEnde(spiel); return; }
-    if (hat('nacht')) oberflaeche.melde('Die Räuber kommen über den Talweg', 5000);
-    else if (hat('morgen')) oberflaeche.melde(`Nacht ${spiel.nacht - 1} ist überstanden. Bis zum Abend heilen Krieger und Häuser.`, 6000);
+    if (hat('sieg') || hat('niederlage')) { verbuche(); sichern(); schliessen(); zeigeAlles(); oberflaeche.zeigeEnde(spiel); return; }
+    const beute = (was) => { const e = ereignisse.find((x) => x.was === was); return e && `${e.beute.menge} ${NAMEN[e.beute.art]}`; };
+    if (hat('nacht')) oberflaeche.melde(istLetzteNacht(spiel) ? 'Die letzte Nacht. Der Räuberhauptmann kommt selbst.' : welleVon(spiel).some((r) => r.vorne) ? 'Die Räuber kommen von beiden Seiten' : 'Die Räuber kommen vom Pass', 5000);
+    else if (hat('morgen')) oberflaeche.melde(`${hat('entkommen') ? `Ein Dieb ist mit ${beute('entkommen')} entkommen. ` : ''}Nacht ${spiel.nacht - 1} ist überstanden. Bis zum Abend heilen Krieger und Häuser.`, 6000);
+    else if (ereignisse.some((e) => e.was === 'gefallen' && e.art === 'hauptmann')) oberflaeche.melde('Der Räuberhauptmann ist gefallen', 4000);
     else if (zerstoert) oberflaeche.melde(`Zerstört: ${GEBAEUDE[zerstoert.art].name}`);
+    else if (hat('gestohlen')) oberflaeche.melde(`Ein Dieb flieht mit ${beute('gestohlen')}`, 4000);
+    else if (hat('zurueck')) oberflaeche.melde(`Dieb gefasst, ${beute('zurueck')} zurück`, 4000);
+    else if (hat('entkommen')) oberflaeche.melde(`Ein Dieb ist mit ${beute('entkommen')} entkommen`, 4000);
     else return;
     sichern(); zeigeAlles();
   }
@@ -314,8 +343,8 @@ function starte() {
     }
     heer.zeige(spiel, oberflaeche.istPause() ? 0 : dt, truppe, ereignisse);
     gefecht.zeige(spiel, oberflaeche.istPause() ? 0 : dt, ereignisse);
-    szene.fog.near = steuerung.abstand + 45;
-    szene.fog.far = steuerung.abstand + 260;
+    szene.fog.near = steuerung.abstand + welt.nebel[0];
+    szene.fog.far = steuerung.abstand + welt.nebel[1];
     zeichner.render(szene, kamera);
   });
 
@@ -328,7 +357,7 @@ function starte() {
       : feinerZeiger ? 'Ziehen zum Verschieben, Mausrad zum Zoomen, klicken zum Auswählen'
         : 'Mit einem Finger verschieben, mit zwei Fingern zoomen, tippen zum Auswählen', geladen.spiel ? 2600 : 7000);
   if (istVorbei(spiel)) oberflaeche.zeigeEnde(spiel);
-  window.klingenpass = { ton, steuerung, kamera, zeichner, messung, szene, welt, get spiel() { return spiel; } }; // nur zum Prüfen
+  window.klingenpass = { ton, steuerung, kamera, zeichner, messung, szene, beginneLevel, get welt() { return welt; }, get spiel() { return spiel; } }; // nur zum Prüfen
   oberflaeche.bereit();
 }
 

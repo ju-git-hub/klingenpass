@@ -3,7 +3,7 @@
 3D-Strategiespiel im Browser: ein Dorf im Alpental aufbauen und nachts gegen Räuber verteidigen.
 Läuft am PC mit der Maus und am Handy mit Touch.
 
-Stand: Version 1, alle fünf Etappen gebaut.
+Stand: Version 2. Fünf Level mit eigener Landschaft, Levelkarte, Sternen und bleibenden Vorteilen, Gebäude bis Stufe 5.
 
 Alle Dateien liegen flach in einem Ordner und werden zusammen auf ein Webhosting geladen.
 Ein Doppelklick auf `index.html` genügt nicht, das Spiel braucht einen Webserver.

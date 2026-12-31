@@ -135,6 +135,7 @@
     <h2 id="menue-titel">Pause</h2>
     <p id="menue-text"></p>
     <div id="menue-mehr">
+      <button id="karte-auf" class="neben" type="button">Levelkarte</button>
       <button id="ton" class="neben" type="button"></button>
       <button id="einfuehrung-neu" class="neben" type="button">Einführung zeigen</button>
       <button id="installieren" class="neben" type="button" hidden>Als App installieren</button>
@@ -149,13 +150,34 @@
     </div>
   </dialog>
 
+  <dialog id="karte" aria-labelledby="karte-titel">
+    <div class="titelzeile">
+      <h2 id="karte-titel">Levelkarte</h2>
+      <p id="karte-summe"></p>
+      <button id="karte-zu" class="symbol" type="button" aria-label="Schliessen"><svg aria-hidden="true"><use href="#s-zu"/></svg></button>
+    </div>
+    <div id="karte-inhalt">
+      <div id="karte-bild"></div>
+      <div id="level">
+        <h3 id="level-titel"></h3>
+        <p id="level-text"></p>
+        <ul id="level-angaben"></ul>
+        <p id="level-vorteil"></p>
+        <p id="level-hinweis" role="status"></p>
+        <button id="level-los" class="haupt" type="button"></button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="ende" aria-labelledby="ende-titel">
     <h2 id="ende-titel"></h2>
+    <ul id="ende-sterne"></ul>
     <p id="ende-text"></p>
     <div class="knoepfe">
-      <button id="ende-ansehen" class="neben" type="button">Dorf ansehen</button>
-      <button id="ende-neu" class="haupt" type="button">Neu beginnen</button>
+      <button id="ende-neu" class="neben" type="button">Nochmals spielen</button>
+      <button id="ende-karte" class="haupt" type="button">Zur Levelkarte</button>
     </div>
+    <button id="ende-ansehen" class="leise" type="button">Dorf ansehen</button>
   </dialog>
 
   <div id="laden" role="status">Das Tal wird aufgebaut</div>

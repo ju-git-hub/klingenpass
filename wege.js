@@ -1,7 +1,7 @@
 // Wegsuche im Tal. Reine Berechnung, ohne 3D-Darstellung.
 // Das Tal ist in Zellen von 1 x 1 Einheit geteilt, ein Bauplatz hat also 2 x 2 Zellen.
 import { GEBAEUDE, KARTE } from './werte.js';
-import { BACH, BRUECKE, abstandZu, hinterRand } from './karte.js';
+import { BACH, BRUECKE, abstandZu, hinterRand, istHindernis } from './karte.js';
 
 const LINKS = -50, HINTEN = -62, BREIT = 84, TIEF = 112;
 // So viel teurer ist ein Schritt durch eigene Bauten. Krieger gehen aussen herum und nur
@@ -17,12 +17,13 @@ const mitte = (i) => ({ x: LINKS + (i % BREIT) + 0.5, z: HINTEN + Math.floor(i /
 export const imGebiet = (x, z) => zelle(x, z) >= 0;
 
 /** Zellen, die man von der Brücke aus zu Fuss erreicht. */
-const begehbar = (() => {
+const begehbar = [];
+const begehbarIm = (level) => begehbar[level] ??= (() => {
   const offen = new Uint8Array(BREIT * TIEF), erreicht = new Uint8Array(BREIT * TIEF);
   for (let i = 0; i < offen.length; i++) {
     const { x, z } = mitte(i);
     const aufBruecke = Math.abs(x - BRUECKE.x) < BRUECKE.laenge / 2 && Math.abs(z - BRUECKE.z) < BRUECKE.breite / 2 - 0.4;
-    offen[i] = hinterRand(x, z) < -1.6 && (aufBruecke || abstandZu(BACH, x, z) > 3.3) ? 1 : 0;
+    offen[i] = hinterRand(x, z) < -1.6 && (aufBruecke || abstandZu(BACH, x, z) > 3.3) && !istHindernis(x, z, level, 0.4) ? 1 : 0;
   }
   const liste = [zelle(BRUECKE.x, BRUECKE.z)];
   erreicht[liste[0]] = 1;
@@ -37,7 +38,7 @@ const begehbar = (() => {
 
 /** karte: was ein Schritt in jede Zelle kostet. 0 heisst: kein Durchkommen, 1: freier Boden. wer: Id des Gebäudes dort oder 0. */
 export function bauKarte(spiel) {
-  const karte = Uint16Array.from(begehbar), wer = new Int32Array(karte.length);
+  const karte = Uint16Array.from(begehbarIm(spiel.level)), wer = new Int32Array(karte.length);
   for (const g of spiel.gebaeude) {
     const n = GEBAEUDE[g.art].groesse * KARTE.feld;
     const x0 = KARTE.linksX + g.spalte * KARTE.feld, z0 = KARTE.hintenZ + g.zeile * KARTE.feld;

@@ -1,18 +1,21 @@
 // Spielregeln. Reine Berechnung, ohne 3D-Darstellung und ohne Bildschirm.
-import { ABRISS_ANTEIL, GEBAEUDE, GRUNDERTRAG, KRIEGER, RAEUBER, ROHSTOFFE, START, TAG, WARTESCHLANGE, WELLEN } from './werte.js';
+import { ABRISS_ANTEIL, GEBAEUDE, GRUNDERTRAG, KRIEGER, LEVEL, RAEUBER, ROHSTOFFE, START, TAG, VORTEILE, WARTESCHLANGE, WELLEN } from './werte.js';
 import { flaechenMitte, istBebaubar } from './karte.js';
 import { aufstellung, imGebiet, istFrei, kostenkarte, naechsteFreie, wegZu, wegfeld } from './wege.js';
 import { istVorbei, tagUndNacht } from './kampf.js';
 
-export const STAND_VERSION = 3;
-export const HOECHSTE_STUFE = 3;
+export const STAND_VERSION = 5;
+export const HOECHSTE_STUFE = 5;
 
-export function neuesSpiel() {
-  const { spalte, zeile } = START.dorfzentrum;
+/** level: ab 1. vorteile: Namen aus VORTEILE, sie gelten für das ganze Level. */
+export function neuesSpiel(level = 1, vorteile = []) {
+  const { spalte, zeile } = START.dorfzentrum, mehr = vorteile.includes('vorrat') ? VORTEILE.vorrat.rohstoffe : {};
   return {
     version: STAND_VERSION,
+    level, vorteile,
+    verluste: 0, // zerstörte Gebäude ohne Mauern
     zeit: 0,
-    rohstoffe: { ...START.rohstoffe },
+    rohstoffe: Object.fromEntries(ROHSTOFFE.map((art) => [art, START.rohstoffe[art] + (mehr[art] ?? 0)])),
     naechsteId: 2,
     // stufe 0 heisst: wird zum ersten Mal gebaut. bauRest: Sekunden bis zur nächsten Stufe
     gebaeude: [{ id: 1, art: 'dorfzentrum', spalte, zeile, stufe: 1, bauRest: 0, leben: GEBAEUDE.dorfzentrum.stufen[0].leben }],
@@ -26,9 +29,28 @@ export function neuesSpiel() {
 /** phase: tag, nacht, sieg oder niederlage. nacht: Nummer der laufenden oder nächsten Nacht. */
 const ersterTag = () => ({
   phase: 'tag', nacht: 1, phaseRest: TAG.erster,
-  raeuber: [], // { id, art, x, z, leben, weg, warte }
-  wartend: [], // Arten, die in dieser Nacht noch kommen
+  // vorne: kommt vom anderen Ende der Strasse. beute: { art, menge } eines Diebs auf der Flucht. rennt: Dieb ist losgelaufen. raus: schon auf der Strasse hinaus
+  raeuber: [], // { id, art, vorne, x, z, leben, weg, warte, beute, rennt, raus }
+  wartend: [], // { art, vorne }, die in dieser Nacht noch kommen
 });
+
+// --- Level ----------------------------------------------------------------
+
+export const levelVon = (spiel) => LEVEL[spiel.level - 1];
+/** Faktor eines Vorteils, 1 ohne ihn. */
+export const vorteil = (spiel, name) => (spiel.vorteile.includes(name) ? VORTEILE[name].faktor : 1);
+
+/** Die drei Sterne: gewonnen, Dorfzentrum mindestens halb heil, kein Gebäude ausser Mauern verloren. */
+export function wertung(spiel) {
+  const zentrum = spiel.gebaeude.find((g) => g.art === 'dorfzentrum');
+  return [true, zentrum.leben >= lebenVoll(zentrum) / 2, !spiel.verluste].map((gut) => gut && spiel.phase === 'sieg');
+}
+export const sterneVon = (spiel) => wertung(spiel).filter(Boolean).length;
+
+// sterne: beste Wertung je Level, 0 heisst noch nicht gewonnen
+export const keineSterne = () => LEVEL.map(() => 0);
+export const istOffen = (sterne, level) => level === 1 || sterne[level - 2] > 0;
+export const vorteileVon = (sterne) => LEVEL.filter((l, i) => l.vorteil && sterne[i] > 0).map((l) => l.vorteil);
 
 /** Leben, wenn nichts beschädigt ist. */
 export const lebenVoll = (g) => werteVon(g, g.stufe || 1).leben;
@@ -68,7 +90,7 @@ export function platzProblem(spiel, art, spalte, zeile) {
   const n = GEBAEUDE[art].groesse;
   for (let z = zeile; z < zeile + n; z++) {
     for (let s = spalte; s < spalte + n; s++) {
-      if (!istBebaubar(s, z)) return 'Nur auf der Bauwiese ist Platz';
+      if (!istBebaubar(s, z, spiel.level)) return 'Nur auf der Bauwiese ist Platz';
       if (gebaeudeBei(spiel, s, z)) return 'Hier steht schon etwas';
     }
   }
@@ -162,12 +184,15 @@ export function arbeiter(spiel) {
   return verteilt;
 }
 
+/** Was ein Arbeiter in diesem Betrieb pro Minute liefert, mit Level und Vorteil. */
+export const proArbeiter = (spiel, g) => werteVon(g).proArbeiter * (levelVon(spiel).ertrag[GEBAEUDE[g.art].liefert] ?? 1) * vorteil(spiel, 'ertrag');
+
 /** Ertrag aller Betriebe pro Minute. */
 export function ertrag(spiel, verteilt = arbeiter(spiel)) {
   const summe = { ...GRUNDERTRAG };
   for (const [id, anzahl] of verteilt) {
     const g = gebaeudeMitId(spiel, id);
-    summe[GEBAEUDE[g.art].liefert] += anzahl * werteVon(g).proArbeiter;
+    summe[GEBAEUDE[g.art].liefert] += anzahl * proArbeiter(spiel, g);
   }
   return summe;
 }
@@ -283,6 +308,13 @@ export function uebernimm(spiel) {
     for (const k of spiel.krieger) if (k) k.leben = KRIEGER[k.art]?.leben;
     Object.assign(spiel, { version: 3, ...ersterTag() });
   }
+  if (spiel?.version === 3 && Array.isArray(spiel.wartend) && Array.isArray(spiel.raeuber)) { // vor der zweiten Seite und den Dieben
+    spiel.wartend = spiel.wartend.map((art) => ({ art, vorne: false }));
+    for (const r of spiel.raeuber) if (r) r.vorne = false;
+    spiel.version = 4;
+  }
+  // vor den Leveln: das Dorf zählt als Level 1. Ist es schon weiter als dessen letzte Nacht, gewinnt es nach der nächsten
+  if (spiel?.version === 4) Object.assign(spiel, { version: 5, level: 1, vorteile: [], verluste: 0 });
   if (!istGueltig(spiel)) return null;
   for (const k of spiel.krieger) Object.assign(k, { weg: [], befehl: false });
   stelleAuf(spiel);
@@ -295,6 +327,8 @@ export function istGueltig(spiel) {
   if (!spiel || spiel.version !== STAND_VERSION || !zahl(spiel.zeit) || !Array.isArray(spiel.gebaeude)) return false;
   if (!ROHSTOFFE.every((art) => zahl(spiel.rohstoffe?.[art]))) return false;
   if (!['tag', 'nacht', 'sieg', 'niederlage'].includes(spiel.phase) || !WELLEN[spiel.nacht - 1] || !Number.isFinite(spiel.phaseRest)) return false;
+  if (!Number.isInteger(spiel.level) || !LEVEL[spiel.level - 1] || !zahl(spiel.verluste)) return false;
+  if (!Array.isArray(spiel.vorteile) || !spiel.vorteile.every((v) => Object.hasOwn(VORTEILE, v))) return false;
   const ids = new Set(), leer = { gebaeude: [] };
   for (const g of spiel.gebaeude) {
     if (!g || !Object.hasOwn(GEBAEUDE, g.art) || !Number.isInteger(g.id) || g.id >= spiel.naechsteId || ids.has(g.id)) return false;
@@ -312,9 +346,10 @@ export function istGueltig(spiel) {
     ids.add(k.id);
   }
   const istRaeuber = (art) => Object.hasOwn(RAEUBER, art), istPunkt = (o) => Number.isFinite(o?.x) && Number.isFinite(o?.z);
-  if (!Array.isArray(spiel.wartend) || !spiel.wartend.every(istRaeuber) || !Array.isArray(spiel.raeuber)) return false;
+  if (!Array.isArray(spiel.wartend) || !spiel.wartend.every((r) => istRaeuber(r?.art)) || !Array.isArray(spiel.raeuber)) return false;
   for (const r of spiel.raeuber) {
     if (!istPunkt(r) || !istRaeuber(r.art) || !(r.leben > 0) || !zahl(r.warte) || !Array.isArray(r.weg) || !r.weg.every(istPunkt) || ids.has(r.id)) return false;
+    if (r.beute && !(ROHSTOFFE.includes(r.beute.art) && zahl(r.beute.menge))) return false;
     ids.add(r.id);
   }
   return spiel.gebaeude.filter((g) => g.art === 'dorfzentrum').length === 1;
